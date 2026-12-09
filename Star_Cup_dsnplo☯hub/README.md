@@ -15,8 +15,7 @@ loadstring(readfile("Star_Cup_dsnplo☯hub/main.lua"))()
 1. อัปโหลดโฟลเดอร์ `Star_Cup_dsnplo☯hub` ขึ้น GitHub Repository ของคุณ
 2. รันคำสั่งนี้ใน Delta (เปลี่ยน `<USER>` และ `<REPO>`):
 ```lua
-getgenv().StarCupBaseURL = "https://raw.githubusercontent.com/<USER>/<REPO>/main/Star_Cup_dsnplo☯hub"
-loadstring(game:HttpGet(getgenv().StarCupBaseURL .. "/main.lua"))()
+getgenv().StarCupBaseURL = "https://raw.githubusercontent.com/hacker0030mp/STAR_CUP_DSNPLO_HUB.net/refs/heads/main/Star_Cup_dsnplo%E2%98%AFhub/main.lua"))()
 ```
 
 ## โครงสร้างระบบที่เชื่อมต่อกัน
