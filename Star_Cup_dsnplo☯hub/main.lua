@@ -7,8 +7,7 @@
       1) นำโฟลเดอร์ "Star_Cup_dsnplo☯hub" ไปวางในโฟลเดอร์ workspace ของ Delta
          แล้วรัน: loadstring(readfile("Star_Cup_dsnplo☯hub/main.lua"))()
       2) หรืออัปโหลดขึ้น GitHub แล้วกำหนด:
-         getgenv().StarCupBaseURL = "https://raw.githubusercontent.com/<USER>/<REPO>/main/Star_Cup_dsnplo☯hub"
-         loadstring(game:HttpGet(getgenv().StarCupBaseURL .. "/main.lua"))()
+         getgenv().StarCupBaseURL = "https://raw.githubusercontent.com/hacker0030mp/STAR_CUP_DSNPLO_HUB.net/refs/heads/main/Star_Cup_dsnplo%E2%98%AFhub/main.lua?token=GHSAT0AAAAAAESYGVOVV5HBEXV6KZOWJOJE2YZN4JA"))()
 ]]
 
 local env = (type(getgenv) == "function" and getgenv()) or _G
