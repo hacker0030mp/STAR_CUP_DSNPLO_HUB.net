@@ -1,6 +1,6 @@
 --[[
 ================================================================================
-  ☯DSNPLO HUB☯ & VORTEX DELTA HUB — DELTA EXCLUSIVE EDITION
+  ☯DSNPLO HUB☯ & VORTEX DELTA HUB — 2027 DELTA EXCLUSIVE EDITION
   Target Executor : Delta Executor (Android / iOS / Windows)
   Language        : Lua / Luau (Self-Contained Single Script)
   Discord         : https://discord.gg/XPQePu42kH
@@ -21,7 +21,7 @@ end
 
 local Hub = {
     Name = "☯DSNPLO HUB☯ x VORTEX DELTA HUB",
-    Version = "4.0.0-DELTA",
+    Version = "2027.0-DELTA",
     Discord = "https://discord.gg/XPQePu42kH",
     TikTok = "https://tiktok.com/@yin_yang_hub_olivia",
     Active = true,
@@ -35,7 +35,8 @@ local Hub = {
         BoldText = true,
         TextOpacity = 1.0,
         AutoSave = true,
-        AutoLoad = true
+        AutoLoad = true,
+        LogoIndex = 1
     }
 }
 env.DSNPLO_VortexHub = Hub
@@ -74,6 +75,42 @@ do
     function Potex.HasFileAPI()
         return type(isfile) == "function" and type(readfile) == "function" and type(writefile) == "function"
     end
+
+    Potex.Logos = {
+        "rbxassetid://101092168567041", -- โลโก้ 1
+        "rbxassetid://120974851886069", -- โลโก้ 2
+        "rbxassetid://122986231348813"  -- โลโก้ 3
+    }
+    Potex.LogoTargets = {}
+
+    function Potex.GetLogoUrl()
+        local idx = tonumber(Hub.Settings.LogoIndex) or 1
+        if idx < 1 or idx > #Potex.Logos then idx = 1 end
+        return Potex.Logos[idx]
+    end
+
+    function Potex.RegisterLogoTarget(img)
+        if not img then return end
+        table.insert(Potex.LogoTargets, img)
+        pcall(function() img.Image = Potex.GetLogoUrl() end)
+    end
+
+    function Potex.SetLogo(index)
+        local idx = tonumber(index) or 1
+        if idx < 1 or idx > #Potex.Logos then idx = 1 end
+        Hub.Settings.LogoIndex = idx
+        local url = Potex.Logos[idx]
+        for i = #Potex.LogoTargets, 1, -1 do
+            local img = Potex.LogoTargets[i]
+            if img and img.Parent then
+                pcall(function() img.Image = url end)
+            else
+                table.remove(Potex.LogoTargets, i)
+            end
+        end
+        return url
+    end
+
     Hub.Potex = Potex
 end
 
@@ -209,25 +246,46 @@ do
         end
     end))
 
-    -- Movement & Noclip Loop
+    -- Movement & Noclip Loop (with clean restore when toggled OFF)
+    local prevSpeedOn, prevJumpOn, prevNoclipOn = false, false, false
     Services.AddConn(Services.RunService.Heartbeat:Connect(function()
         local hum = getHum()
         if hum then
-            if Engine.State.SpeedEnabled then hum.WalkSpeed = Engine.State.WalkSpeed end
+            if Engine.State.SpeedEnabled then
+                hum.WalkSpeed = Engine.State.WalkSpeed
+                prevSpeedOn = true
+            elseif prevSpeedOn then
+                hum.WalkSpeed = 16
+                prevSpeedOn = false
+            end
             if Engine.State.JumpEnabled then
                 hum.UseJumpPower = true
                 hum.JumpPower = Engine.State.JumpPower
+                prevJumpOn = true
+            elseif prevJumpOn then
+                hum.JumpPower = 50
+                prevJumpOn = false
             end
         end
     end))
 
     Services.AddConn(Services.RunService.Stepped:Connect(function()
-        if not Engine.State.Noclip then return end
         local lp = Services.GetLocalPlayer()
         local char = lp and lp.Character
-        if char then
-            for _, p in ipairs(char:GetDescendants()) do
-                if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end
+        if Engine.State.Noclip then
+            prevNoclipOn = true
+            if char then
+                for _, p in ipairs(char:GetDescendants()) do
+                    if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end
+                end
+            end
+        elseif prevNoclipOn then
+            prevNoclipOn = false
+            if char then
+                for _, name in ipairs({ "HumanoidRootPart", "Torso", "UpperTorso", "LowerTorso", "Head" }) do
+                    local part = char:FindFirstChild(name)
+                    if part and part:IsA("BasePart") then part.CanCollide = true end
+                end
             end
         end
     end))
@@ -419,29 +477,54 @@ do
             end
         end
 
-        -- Object ESP (Throttled scan every 1.5s to prevent lag on large maps)
+        -- Object ESP (Zero-Lag Cached Tracker via DescendantAdded/Removing)
         if not Engine.State.ESPObject then
             if next(Engine.ObjectESP) then clearESPTable(Engine.ObjectESP) Engine.ObjectESP = {} end
-        elseif objScanTimer >= 1.5 then
-            objScanTimer = 0
-            for _, obj in ipairs(Services.Workspace:GetDescendants()) do
-                if obj:IsA("ProximityPrompt") or obj:IsA("ClickDetector") or (obj:IsA("Tool") and not obj:IsDescendantOf(lp.Character or Services.Workspace)) then
-                    local target = obj:IsA("Tool") and (obj:FindFirstChild("Handle") or obj) or obj.Parent
-                    if target and target:IsA("BasePart") and myRoot then
-                        local dist = math.floor((myRoot.Position - target.Position).Magnitude)
-                        if dist <= Engine.State.ESPObjectRange then
-                            if not Engine.ObjectESP[target] or not Engine.ObjectESP[target].HL.Parent then
-                                Engine.ObjectESP[target] = makeESP(target, target.Name, Color3.fromRGB(255, 200, 75))
+        else
+            if not Engine._objCacheInit then
+                Engine._objCacheInit = true
+                Engine._objCache = {}
+                local function trackObj(obj)
+                    if obj:IsA("ProximityPrompt") or obj:IsA("ClickDetector") or obj:IsA("Tool") then
+                        Engine._objCache[obj] = true
+                    end
+                end
+                for _, obj in ipairs(Services.Workspace:GetDescendants()) do trackObj(obj) end
+                Services.AddConn(Services.Workspace.DescendantAdded:Connect(trackObj))
+                Services.AddConn(Services.Workspace.DescendantRemoving:Connect(function(obj)
+                    if Engine._objCache then Engine._objCache[obj] = nil end
+                end))
+            end
+
+            for target, entry in pairs(Engine.ObjectESP) do
+                if not target or not target.Parent then
+                    clearESPTable({ entry })
+                    Engine.ObjectESP[target] = nil
+                end
+            end
+
+            if myRoot and Engine._objCache then
+                for obj in pairs(Engine._objCache) do
+                    if not obj or not obj.Parent then
+                        Engine._objCache[obj] = nil
+                    elseif not obj:IsA("Tool") or (not lp or not lp.Character or not obj:IsDescendantOf(lp.Character)) then
+                        local target = obj:IsA("Tool") and (obj:FindFirstChild("Handle") or obj) or obj.Parent
+                        if target and target:IsA("BasePart") then
+                            local dist = math.floor((myRoot.Position - target.Position).Magnitude)
+                            if dist <= Engine.State.ESPObjectRange then
+                                if not Engine.ObjectESP[target] or not Engine.ObjectESP[target].HL.Parent then
+                                    Engine.ObjectESP[target] = makeESP(target, target.Name, Color3.fromRGB(255, 200, 75))
+                                end
+                                local e = Engine.ObjectESP[target]
+                                local parts = {}
+                                if Engine.State.ESPShowName then table.insert(parts, target.Name) end
+                                if Engine.State.ESPShowDist then table.insert(parts, string.format("[%dm]", dist)) end
+                                e.Lbl.Text = table.concat(parts, " ")
+                                e.BB.Enabled = #parts > 0
+                            elseif Engine.ObjectESP[target] then
+                                clearESPTable({ Engine.ObjectESP[target] })
+                                Engine.ObjectESP[target] = nil
                             end
-                            local e = Engine.ObjectESP[target]
-                            local parts = {}
-                            if Engine.State.ESPShowName then table.insert(parts, target.Name) end
-                            if Engine.State.ESPShowDist then table.insert(parts, string.format("[%dm]", dist)) end
-                            e.Lbl.Text = table.concat(parts, " ")
-                            e.BB.Enabled = #parts > 0
-                        elseif Engine.ObjectESP[target] then
-                            clearESPTable({ Engine.ObjectESP[target] })
-                            Engine.ObjectESP[target] = nil
                         end
                     end
                 end
@@ -471,64 +554,24 @@ do
         WatermarkTitle = nil,
         WatermarkPlayBtn = nil,
         WatermarkMuteBtn = nil,
-        -- ใส่ ID เพลงจริงแทนที่ "00000000" ได้เลย (ใส่ตัวเลข ID ล้วน หรือ rbxassetid://... ก็ได้)
+        -- รายการเพลงที่ผ่านการตรวจสอบบน Roblox แล้ว (ตัดเพลงที่ติดแจ้งเตือนสีเหลือง ⚠️ และหมายเลข 6 ออก)
         Tracks = {
-            { Name = "NOPE-DSNPLO_HUB-1",  Id = "110068178614777", FilePath = "all song/NOPE-DSNPLO_HUB-1" },
-            { Name = "NOPE-DSNPLO_HUB-2",  Id = "78064284065456", FilePath = "all song/NOPE-DSNPLO_HUB-2" },
-            { Name = "NOPE-DSNPLO_HUB-3",  Id = "105866311110793", FilePath = "all song/NOPE-DSNPLO_HUB-3" },
-            { Name = "NOPE-DSNPLO_HUB-4",  Id = "87580990081288", FilePath = "all song/NOPE-DSNPLO_HUB-4" },
-            { Name = "NOPE-DSNPLO_HUB-5",  Id = "00000000", FilePath = "all song/NOPE-DSNPLO_HUB-5" },
-            -- หมายเลข 6 ยกเลิก
-            { Name = "NOPE-DSNPLO_HUB-7",  Id = "105176598027770", FilePath = "all song/NOPE-DSNPLO_HUB-7" },
-            { Name = "NOPE-DSNPLO_HUB-8",  Id = "88765113685718", FilePath = "all song/NOPE-DSNPLO_HUB-8" },
-            { Name = "NOPE-DSNPLO_HUB-9",  Id = "106825712948501", FilePath = "all song/NOPE-DSNPLO_HUB-9" },
-            { Name = "NOPE-DSNPLO_HUB-10", Id = "74720864771357", FilePath = "all song/NOPE-DSNPLO_HUB-10" },
-            { Name = "NOPE-DSNPLO_HUB-11", Id = "81588484235927", FilePath = "all song/NOPE-DSNPLO_HUB-11" },
-            { Name = "NOPE-DSNPLO_HUB-12", Id = "133947653055306", FilePath = "all song/NOPE-DSNPLO_HUB-12" },
-            { Name = "NOPE-DSNPLO_HUB-13", Id = "80451682067405", FilePath = "all song/NOPE-DSNPLO_HUB-13" },
-            { Name = "NOPE-DSNPLO_HUB-14", Id = "97198795888538", FilePath = "all song/NOPE-DSNPLO_HUB-14" },
-            { Name = "NOPE-DSNPLO_HUB-15", Id = "71893896906222", FilePath = "all song/NOPE-DSNPLO_HUB-15" },
-            { Name = "NOPE-DSNPLO_HUB-16", Id = "102454055304084", FilePath = "all song/NOPE-DSNPLO_HUB-16" },
-            { Name = "NOPE-DSNPLO_HUB-17", Id = "94211563465177", FilePath = "all song/NOPE-DSNPLO_HUB-17" },
-            { Name = "NOPE-DSNPLO_HUB-18", Id = "126348484265941", FilePath = "all song/NOPE-DSNPLO_HUB-18" },
-            { Name = "NOPE-DSNPLO_HUB-19", Id = "117911123003329", FilePath = "all song/NOPE-DSNPLO_HUB-19" },
-            { Name = "NOPE-DSNPLO_HUB-20", Id = "84429452526272", FilePath = "all song/NOPE-DSNPLO_HUB-20" },
-            { Name = "NOPE-DSNPLO_HUB-21", Id = "112604765636629", FilePath = "all song/NOPE-DSNPLO_HUB-21" },
-            { Name = "NOPE-DSNPLO_HUB-22", Id = "74909060790072", FilePath = "all song/NOPE-DSNPLO_HUB-22" },
-            { Name = "NOPE-DSNPLO_HUB-23", Id = "72707891797690", FilePath = "all song/NOPE-DSNPLO_HUB-23" },
-            { Name = "NOPE-DSNPLO_HUB-24", Id = "112288770947117", FilePath = "all song/NOPE-DSNPLO_HUB-24" },
-            { Name = "NOPE-DSNPLO_HUB-25", Id = "119680000846544", FilePath = "all song/NOPE-DSNPLO_HUB-25" },
-            { Name = "NOPE-DSNPLO_HUB-26", Id = "127204351988390", FilePath = "all song/NOPE-DSNPLO_HUB-26" },
-            { Name = "NOPE-DSNPLO_HUB-27", Id = "74753569806380", FilePath = "all song/NOPE-DSNPLO_HUB-27" },
-            { Name = "NOPE-DSNPLO_HUB-28", Id = "134959364864556", FilePath = "all song/NOPE-DSNPLO_HUB-28" },
-            { Name = "NOPE-DSNPLO_HUB-29", Id = "107486711064374", FilePath = "all song/NOPE-DSNPLO_HUB-29" },
-            { Name = "NOPE-DSNPLO_HUB-30", Id = "77358754364722", FilePath = "all song/NOPE-DSNPLO_HUB-30" },
-            { Name = "NOPE-DSNPLO_HUB-31", Id = "77458111788429", FilePath = "all song/NOPE-DSNPLO_HUB-31" },
-            { Name = "NOPE-DSNPLO_HUB-32", Id = "109699678262923", FilePath = "all song/NOPE-DSNPLO_HUB-32" },
-            { Name = "NOPE-DSNPLO_HUB-33", Id = "127780759020629", FilePath = "all song/NOPE-DSNPLO_HUB-33" },
-            { Name = "NOPE-DSNPLO_HUB-34", Id = "125304825487175", FilePath = "all song/NOPE-DSNPLO_HUB-34" },
+            { Name = "NOPE-DSNPLO_HUB-3",  Id = "105866311110793" },
+            { Name = "NOPE-DSNPLO_HUB-4",  Id = "87580990081288" },
+            { Name = "NOPE-DSNPLO_HUB-7",  Id = "105176598027770" },
+            { Name = "NOPE-DSNPLO_HUB-14", Id = "97198795888538" },
+            { Name = "NOPE-DSNPLO_HUB-16", Id = "102454055304084" },
+            { Name = "NOPE-DSNPLO_HUB-17", Id = "84542700763523" },
+            { Name = "NOPE-DSNPLO_HUB-18", Id = "126348484265941" },
+            { Name = "NOPE-DSNPLO_HUB-21", Id = "112604765636629" },
+            { Name = "NOPE-DSNPLO_HUB-28", Id = "134959364864556" },
+            { Name = "NOPE-DSNPLO_HUB-29", Id = "107486711064374" },
+            { Name = "NOPE-DSNPLO_HUB-30", Id = "77358754364722" },
+            { Name = "NOPE-DSNPLO_HUB-31", Id = "77458111788429" },
+            { Name = "NOPE-DSNPLO_HUB-32", Id = "109699678262923" },
+            { Name = "NOPE-DSNPLO_HUB-33", Id = "127780759020629" },
         }
     }
-
-    local function getAssetFn()
-        if type(getcustomasset) == "function" then return getcustomasset end
-        if type(getsynasset) == "function" then return getsynasset end
-        return nil
-    end
-
-    local function resolveTrackAsset(basePath)
-        local fn = getAssetFn()
-        if not fn then return nil end
-        local exts = { "", ".mp3", ".ogg", ".wav", ".m4a", ".flac" }
-        for _, ext in ipairs(exts) do
-            local full = basePath .. ext
-            if type(isfile) == "function" and isfile(full) then
-                local ok, url = pcall(fn, full)
-                if ok and type(url) == "string" and url ~= "" then return url end
-            end
-        end
-        return nil
-    end
 
     function Audio.ApplyEffects(s)
         if not s then return end
@@ -616,11 +659,10 @@ do
         local tr = Audio.Tracks[Audio.CurrentIndex]
         if not tr then return end
 
-        local hasRealId = tr.Id and tr.Id ~= "" and tr.Id ~= "00000000" and tr.Id ~= "rbxassetid://00000000"
-        local assetUrl = (hasRealId and tr.Id) or resolveTrackAsset(tr.FilePath) or (tr.Id and tr.Id ~= "" and tr.Id)
+        local assetUrl = (tr.Id and tr.Id ~= "" and tr.Id ~= "00000000" and tr.Id ~= "rbxassetid://00000000") and tr.Id or nil
         if not assetUrl then
             Audio.Stop()
-            Hub.Notify.Show("Audio", "ยังไม่มี ID หรือไฟล์สำหรับ " .. tr.Name, Color3.fromRGB(255, 185, 65))
+            Hub.Notify.Show("Audio", "ยังไม่มี ID สำหรับ " .. tr.Name, Color3.fromRGB(255, 185, 65))
             return
         end
         Audio.PlayById(assetUrl, tr.Name)
@@ -640,38 +682,6 @@ do
         Audio.PlayIndex(Audio.CurrentIndex)
     end
 
-    function Audio.ScanLocalFolder()
-        if type(listfiles) ~= "function" or type(isfolder) ~= "function" then
-            Hub.Notify.Show("Audio", "ตัวรันนี้ไม่รองรับ listfiles() กรุณาใส่ ID แทน", Color3.fromRGB(255, 185, 65))
-            return 0
-        end
-        if not isfolder("all song") then
-            Hub.Notify.Show("Audio", "ไม่พบโฟลเดอร์ all song ใน Workspace", Color3.fromRGB(255, 185, 65))
-            return 0
-        end
-        local fn = getAssetFn()
-        if not fn then return 0 end
-        local added = 0
-        local ok, files = pcall(listfiles, "all song")
-        if ok and type(files) == "table" then
-            for _, fpath in ipairs(files) do
-                local lower = string.lower(fpath)
-                if string.match(lower, "%.mp3$") or string.match(lower, "%.wav$") or string.match(lower, "%.ogg$") or string.match(lower, "%.m4a$") then
-                    local fname = string.match(fpath, "([^/\]+)$") or fpath
-                    local exists = false
-                    for _, tr in ipairs(Audio.Tracks) do
-                        if tr.FilePath == fpath or tr.Name == fname then exists = true break end
-                    end
-                    if not exists then
-                        table.insert(Audio.Tracks, { Name = fname, Id = "", FilePath = fpath })
-                        added = added + 1
-                    end
-                end
-            end
-        end
-        Hub.Notify.Show("Audio Scan", "พบไฟล์เพลงใน all song เพิ่ม " .. tostring(added) .. " เพลง", Color3.fromRGB(0, 210, 255))
-        return added
-    end
 
     function Audio.TogglePlay()
         if Audio.Sound then
@@ -778,12 +788,25 @@ do
         cdGrad.Rotation = 45
         cdGrad.Parent = cd
 
+        local cdLogo = Instance.new("ImageLabel")
+        cdLogo.AnchorPoint = Vector2.new(0.5, 0.5)
+        cdLogo.Position = UDim2.new(0.5, 0, 0.5, 0)
+        cdLogo.Size = UDim2.new(1, -4, 1, -4)
+        cdLogo.BackgroundTransparency = 1
+        cdLogo.ScaleType = Enum.ScaleType.Fit
+        cdLogo.Image = Hub.Potex.GetLogoUrl()
+        cdLogo.Visible = true
+        cdLogo.Parent = cd
+        Hub.Potex.RegisterLogoTarget(cdLogo)
+        local cdlc = Instance.new("UICorner") cdlc.CornerRadius = UDim.new(1, 0) cdlc.Parent = cdLogo
+
         local cdHole = Instance.new("Frame")
         cdHole.AnchorPoint = Vector2.new(0.5, 0.5)
         cdHole.Position = UDim2.new(0.5, 0, 0.5, 0)
-        cdHole.Size = UDim2.new(0, 14, 0, 14)
+        cdHole.Size = UDim2.new(0, 12, 0, 12)
         cdHole.BackgroundColor3 = Color3.fromRGB(16, 20, 34)
         cdHole.BorderSizePixel = 0
+        cdHole.ZIndex = 2
         cdHole.Parent = cd
         local hc = Instance.new("UICorner") hc.CornerRadius = UDim.new(1, 0) hc.Parent = cdHole
 
@@ -796,7 +819,7 @@ do
         title.TextTruncate = Enum.TextTruncate.AtEnd
         title.TextXAlignment = Enum.TextXAlignment.Left
         title.TextColor3 = Color3.fromRGB(245, 248, 255)
-        title.Text = "NOPE-DSNPLO_HUB-1"
+        title.Text = "NOPE-DSNPLO_HUB-3"
         title.Parent = box
 
         local subTitle = Instance.new("TextLabel")
@@ -997,7 +1020,15 @@ do
                     seekFromX(inp.Position.X)
                 elseif drag then
                     local d = inp.Position - dStart
-                    box.Position = UDim2.new(sPos.X.Scale, sPos.X.Offset + d.X, sPos.Y.Scale, sPos.Y.Offset + d.Y)
+                    local cam = Services.Workspace.CurrentCamera
+                    local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+                    local curAbs = Vector2.new(sPos.X.Offset + d.X, sPos.Y.Offset + d.Y)
+                    if sPos.X.Scale ~= 0 or sPos.Y.Scale ~= 0 then
+                        curAbs = Vector2.new(sPos.X.Scale * vp.X + sPos.X.Offset + d.X, sPos.Y.Scale * vp.Y + sPos.Y.Offset + d.Y)
+                    end
+                    local cx = math.clamp(curAbs.X, 8, math.max(8, vp.X - box.AbsoluteSize.X - 8))
+                    local cy = math.clamp(curAbs.Y, 8, math.max(8, vp.Y - box.AbsoluteSize.Y - 8))
+                    box.Position = UDim2.new(0, cx, 0, cy)
                 end
             end
         end))
@@ -1007,17 +1038,26 @@ do
             end
         end))
 
-        -- Live CD Rotation & Seek Progress Update
+        -- Live CD Rotation & Seek Progress Update (optimized: skips hidden/unchanged seconds)
+        local lastPosSec, lastLenSec = -1, -1
         Services.AddConn(Services.RunService.RenderStepped:Connect(function(dt)
+            if not Audio.WatermarkVisible then return end
             if Audio.IsPlaying and cd and cd.Parent then
                 cd.Rotation = (cd.Rotation + 90 * dt) % 360
             end
             if Audio.Sound and Audio.Sound.Parent and not seekDrag then
                 local len = Audio.Sound.TimeLength
                 local pos = Audio.Sound.TimePosition
-                curTimeLbl.Text = formatTime(pos)
-                totTimeLbl.Text = formatTime(len)
-                if len > 0 then
+                local pSec, lSec = math.floor(pos), math.floor(len)
+                if pSec ~= lastPosSec then
+                    lastPosSec = pSec
+                    curTimeLbl.Text = formatTime(pos)
+                end
+                if lSec ~= lastLenSec then
+                    lastLenSec = lSec
+                    totTimeLbl.Text = formatTime(len)
+                end
+                if len > 0 and Audio.IsPlaying then
                     local ratio = math.clamp(pos / len, 0, 1)
                     seekFill.Size = UDim2.new(ratio, 0, 1, 0)
                     seekKnob.Position = UDim2.new(ratio, 0, 0.5, 0)
@@ -1055,7 +1095,17 @@ do
         if not Hub.Potex.HasFileAPI() then return false end
         local payload = {
             Settings = Hub.Settings,
-            Engine = Hub.Engine.State
+            Engine = Hub.Engine.State,
+            Audio = Hub.Audio and {
+                Enabled = Hub.Audio.Enabled,
+                AutoNext = Hub.Audio.AutoNext,
+                Volume = Hub.Audio.Volume,
+                Speed = Hub.Audio.Speed,
+                EffectMode = Hub.Audio.EffectMode,
+                WatermarkVisible = Hub.Audio.WatermarkVisible,
+                Shuffle = Hub.Audio.Shuffle,
+                LoopSingle = Hub.Audio.LoopSingle
+            } or nil
         }
         local ok, json = pcall(function() return Services.HttpService:JSONEncode(payload) end)
         if ok and json then
@@ -1080,6 +1130,23 @@ do
                 for k, v in pairs(data.Engine) do
                     if Hub.Engine.State[k] ~= nil then Hub.Engine.State[k] = v end
                 end
+            end
+            if type(data.Audio) == "table" and Hub.Audio then
+                for k, v in pairs(data.Audio) do
+                    if Hub.Audio[k] ~= nil then Hub.Audio[k] = v end
+                end
+                pcall(function()
+                    Hub.Audio.SetVolume(Hub.Audio.Volume)
+                    Hub.Audio.SetSpeed(Hub.Audio.Speed)
+                    Hub.Audio.SetWatermarkVisible(Hub.Audio.WatermarkVisible)
+                    Hub.Audio.UpdateWatermark()
+                end)
+            end
+            if Hub.Potex and Hub.Potex.SetLogo then
+                pcall(Hub.Potex.SetLogo, Hub.Settings.LogoIndex)
+            end
+            if Hub.UI and Hub.UI.ApplyTextSettings then
+                pcall(Hub.UI.ApplyTextSettings)
             end
             return true
         end
@@ -1255,53 +1322,33 @@ do
         local sg = Instance.new("ScreenGui")
         sg.Name = "Vortex_MainUI" sg.ResetOnSpawn = false sg.Parent = p
 
+        local function getViewport()
+            local cam = Services.Workspace.CurrentCamera
+            return cam and cam.ViewportSize or Vector2.new(1280, 720)
+        end
+
+        local function clampPosOffset(absX, absY, w, h, margin)
+            local vp = getViewport()
+            local m = margin or 8
+            local maxX = math.max(m, vp.X - w - m)
+            local maxY = math.max(m, vp.Y - h - m)
+            return math.clamp(absX, m, maxX), math.clamp(absY, m, maxY)
+        end
+
         local isMob = Services.UserInputService.TouchEnabled and not Services.UserInputService.KeyboardEnabled
+        local initW = isMob and 470 or 580
+        local initH = isMob and 335 or 405
+        local vp0 = getViewport()
+        local initX, initY = clampPosOffset((vp0.X - initW) / 2, (vp0.Y - initH) / 2, initW, initH, 8)
+
         local main = Instance.new("Frame")
-        main.AnchorPoint = Vector2.new(0.5, 0.5) main.Position = UDim2.new(0.5, 0, 0.5, 0)
-        main.Size = isMob and UDim2.new(0, 470, 0, 335) or UDim2.new(0, 580, 0, 405)
+        main.AnchorPoint = Vector2.new(0, 0)
+        main.Position = UDim2.new(0, initX, 0, initY)
+        main.Size = UDim2.new(0, initW, 0, initH)
+        main.ClipsDescendants = true
         main.BackgroundColor3 = Color3.fromRGB(16, 18, 26) main.BorderSizePixel = 0 main.Parent = sg
         corner(main, 12)
         local st = Instance.new("UIStroke") st.Color = Color3.fromRGB(85, 165, 255) st.Thickness = 1.5 st.Parent = main
-
-        local LOGO_URL = "https://cdn.phototourl.com/member/2026-12-11-3e6a9d44-2146-4d7c-a0dc-42ec10e6a9d4.png"
-        local LOGO_FILE = "DSNPLO_Hub_Logo.png"
-        local logoCallbacks = {}
-        local function registerLogoTarget(cb)
-            table.insert(logoCallbacks, cb)
-        end
-        task.spawn(function()
-            local assetFn = (type(getcustomasset) == "function" and getcustomasset) or (type(getsynasset) == "function" and getsynasset)
-            if not assetFn then return end
-            if type(isfile) == "function" and not isfile(LOGO_FILE) and type(writefile) == "function" then
-                local body = nil
-                local reqFn = (type(request) == "function" and request)
-                    or (type(http_request) == "function" and http_request)
-                    or (syn and type(syn.request) == "function" and syn.request)
-                if reqFn then
-                    local ok, res = pcall(reqFn, { Url = LOGO_URL, Method = "GET" })
-                    if ok and type(res) == "table" and type(res.Body) == "string" and #res.Body > 100 then
-                        body = res.Body
-                    end
-                end
-                if not body then
-                    local ok, res = pcall(function() return game:HttpGet(LOGO_URL) end)
-                    if ok and type(res) == "string" and #res > 100 then
-                        body = res
-                    end
-                end
-                if body then
-                    pcall(writefile, LOGO_FILE, body)
-                end
-            end
-            if type(isfile) == "function" and isfile(LOGO_FILE) then
-                local ok, url = pcall(assetFn, LOGO_FILE)
-                if ok and type(url) == "string" and url ~= "" then
-                    for _, cb in ipairs(logoCallbacks) do
-                        pcall(cb, url)
-                    end
-                end
-            end
-        end)
 
         local top = Instance.new("Frame")
         top.Size = UDim2.new(1, 0, 0, 40) top.BackgroundColor3 = Color3.fromRGB(22, 25, 36) top.BorderSizePixel = 0 top.Parent = main
@@ -1309,20 +1356,14 @@ do
         local headerLogo = Instance.new("ImageLabel")
         headerLogo.AnchorPoint = Vector2.new(0, 0.5) headerLogo.Position = UDim2.new(0, 10, 0.5, 0)
         headerLogo.Size = UDim2.new(0, 26, 0, 26) headerLogo.BackgroundTransparency = 1
-        headerLogo.ScaleType = Enum.ScaleType.Fit headerLogo.Visible = false headerLogo.Parent = top
+        headerLogo.ScaleType = Enum.ScaleType.Fit headerLogo.Image = Hub.Potex.GetLogoUrl() headerLogo.Visible = true headerLogo.Parent = top
         corner(headerLogo, 13)
+        Hub.Potex.RegisterLogoTarget(headerLogo)
 
         local title = Instance.new("TextLabel")
-        title.BackgroundTransparency = 1 title.Position = UDim2.new(0, 12, 0, 0) title.Size = UDim2.new(1, -50, 1, 0)
+        title.BackgroundTransparency = 1 title.Position = UDim2.new(0, 42, 0, 0) title.Size = UDim2.new(1, -80, 1, 0)
         title.Font = Enum.Font.GothamBold title.TextSize = 13 title.TextXAlignment = Enum.TextXAlignment.Left
-        title.TextColor3 = Color3.new(1, 1, 1) title.Text = "☯DSNPLO HUB☯ x VORTEX DELTA HUB" title.Parent = top
-
-        registerLogoTarget(function(url)
-            headerLogo.Image = url
-            headerLogo.Visible = true
-            title.Position = UDim2.new(0, 42, 0, 0)
-            title.Size = UDim2.new(1, -80, 1, 0)
-        end)
+        title.TextColor3 = Color3.new(1, 1, 1) title.Text = "☯DSNPLO HUB☯ x VORTEX DELTA HUB [2027]" title.Parent = top
 
         local xBtn = Instance.new("TextButton")
         xBtn.AnchorPoint = Vector2.new(1, 0.5) xBtn.Position = UDim2.new(1, -8, 0.5, 0) xBtn.Size = UDim2.new(0, 26, 0, 24)
@@ -1330,21 +1371,61 @@ do
         xBtn.TextColor3 = Color3.new(1, 1, 1) xBtn.Text = "X" xBtn.Parent = top corner(xBtn, 6)
         xBtn.MouseButton1Click:Connect(UI.Toggle)
 
-        -- Drag Top
+        -- Drag Top (Clamped inside screen bounds - cannot leave edges)
         local d, ds, sp = false, nil, nil
         top.InputBegan:Connect(function(i)
             if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-                d = true ds = i.Position sp = main.Position
+                d = true ds = i.Position sp = Vector2.new(main.AbsolutePosition.X, main.AbsolutePosition.Y)
             end
         end)
         Services.AddConn(Services.UserInputService.InputChanged:Connect(function(i)
             if d and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
                 local delta = i.Position - ds
-                main.Position = UDim2.new(sp.X.Scale, sp.X.Offset + delta.X, sp.Y.Scale, sp.Y.Offset + delta.Y)
+                local cx, cy = clampPosOffset(sp.X + delta.X, sp.Y + delta.Y, main.AbsoluteSize.X, main.AbsoluteSize.Y, 8)
+                main.Position = UDim2.new(0, cx, 0, cy)
             end
         end))
         Services.AddConn(Services.UserInputService.InputEnded:Connect(function(i)
             if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then d = false end
+        end))
+
+        -- Resizable Bottom-Right Handle (Min: 340x240, Max: 860x620, clamped to screen)
+        local MIN_W, MIN_H = 340, 240
+        local MAX_W, MAX_H = 860, 620
+        local resizeBtn = Instance.new("TextButton")
+        resizeBtn.Name = "ResizeHandle"
+        resizeBtn.AnchorPoint = Vector2.new(1, 1)
+        resizeBtn.Position = UDim2.new(1, -2, 1, -2)
+        resizeBtn.Size = UDim2.new(0, 22, 0, 22)
+        resizeBtn.BackgroundColor3 = Color3.fromRGB(35, 42, 62)
+        resizeBtn.BackgroundTransparency = 0.25
+        resizeBtn.Text = "↘"
+        resizeBtn.Font = Enum.Font.GothamBold
+        resizeBtn.TextSize = 13
+        resizeBtn.TextColor3 = Color3.fromRGB(0, 225, 255)
+        resizeBtn.ZIndex = 10
+        resizeBtn.Parent = main
+        corner(resizeBtn, 6)
+
+        local rDrag, rStart, rSize = false, nil, nil
+        resizeBtn.InputBegan:Connect(function(i)
+            if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+                rDrag = true rStart = i.Position rSize = main.AbsoluteSize
+            end
+        end)
+        Services.AddConn(Services.UserInputService.InputChanged:Connect(function(i)
+            if rDrag and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+                local delta = i.Position - rStart
+                local vp = getViewport()
+                local limW = math.min(MAX_W, math.max(MIN_W, vp.X - main.AbsolutePosition.X - 8))
+                local limH = math.min(MAX_H, math.max(MIN_H, vp.Y - main.AbsolutePosition.Y - 8))
+                local newW = math.clamp(rSize.X + delta.X, MIN_W, limW)
+                local newH = math.clamp(rSize.Y + delta.Y, MIN_H, limH)
+                main.Size = UDim2.new(0, newW, 0, newH)
+            end
+        end))
+        Services.AddConn(Services.UserInputService.InputEnded:Connect(function(i)
+            if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then rDrag = false end
         end))
 
         local side = Instance.new("ScrollingFrame")
@@ -1391,8 +1472,11 @@ do
             local avatar = Instance.new("ImageLabel")
             avatar.Size = UDim2.new(0, 68, 0, 68) avatar.BackgroundColor3 = Color3.fromRGB(30, 34, 48)
             avatar.Parent = homeP corner(avatar, 10)
-            pcall(function()
-                avatar.Image = Services.Players:GetUserThumbnailAsync(lp.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
+            task.spawn(function()
+                local ok, img = pcall(function()
+                    return Services.Players:GetUserThumbnailAsync(lp.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
+                end)
+                if ok and img and avatar and avatar.Parent then avatar.Image = img end
             end)
             addLabel(homeP, "ตัวละคร: " .. lp.DisplayName .. " (@" .. lp.Name .. ")", "Character: " .. lp.DisplayName)
         end
@@ -1502,11 +1586,8 @@ do
         addButton(audioP, "ผูก ID นี้กับเพลงที่เลือกอยู่", "Bind ID to Current Track", function()
             A.AssignIdToCurrent(idBox.Text)
         end, Color3.fromRGB(95, 90, 210))
-        addButton(audioP, "สแกนไฟล์เพลงในโฟลเดอร์ all song", "Scan Local 'all song' Folder", function()
-            A.ScanLocalFolder()
-        end, Color3.fromRGB(45, 130, 120))
 
-        addLabel(audioP, "รายการเพลงทั้งหมด 33 เพลง (ยกเลิกหมายเลข 6 - เล่นแบบ ID)", "33 Tracks (No.6 Removed - ID Mode)")
+        addLabel(audioP, "รายการเพลงที่ผ่านแล้ว 14 เพลง (เล่นแบบ ID)", "14 Verified Tracks (ID Mode)")
         for i, tr in ipairs(A.Tracks) do
             addButton(audioP, tr.Name, tr.Name, function() A.PlayIndex(i) end, Color3.fromRGB(36, 46, 72))
         end
@@ -1545,9 +1626,23 @@ do
         addToggle(setP, "เซฟอัตโนมัติ", "Auto Save", Hub.Settings.AutoSave, function(s) Hub.Settings.AutoSave = s end)
         addToggle(setP, "โหลดอัตโนมัติ", "Auto Load", Hub.Settings.AutoLoad, function(s) Hub.Settings.AutoLoad = s end)
 
+        addLabel(setP, "เลือกโลโก้ค่าย (เปลี่ยนพร้อมกันทุกจุด)", "Select Hub Logo (All UI)")
+        addButton(setP, "ใช้โลโก้ 1 (Logo 1)", "Use Logo 1", function()
+            Hub.Potex.SetLogo(1)
+            Hub.Notify.Show("Logo", "เปลี่ยนทุกจุดเป็นโลโก้ 1 แล้ว", Color3.fromRGB(0, 210, 255))
+        end, Color3.fromRGB(40, 110, 195))
+        addButton(setP, "ใช้โลโก้ 2 (Logo 2)", "Use Logo 2", function()
+            Hub.Potex.SetLogo(2)
+            Hub.Notify.Show("Logo", "เปลี่ยนทุกจุดเป็นโลโก้ 2 แล้ว", Color3.fromRGB(110, 90, 210))
+        end, Color3.fromRGB(95, 75, 185))
+        addButton(setP, "ใช้โลโก้ 3 (Logo 3)", "Use Logo 3", function()
+            Hub.Potex.SetLogo(3)
+            Hub.Notify.Show("Logo", "เปลี่ยนทุกจุดเป็นโลโก้ 3 แล้ว", Color3.fromRGB(0, 185, 155))
+        end, Color3.fromRGB(40, 145, 125))
+
         -- 8. NEWS & SOCIALS
         local newsP = addTab("ติดตามข่าวสาร", "News & Socials")
-        addLabel(newsP, "☯DSNPLO HUB☯ & VORTEX DELTA HUB", "☯DSNPLO HUB☯ & VORTEX DELTA HUB", Color3.fromRGB(120, 210, 255))
+        addLabel(newsP, "☯DSNPLO HUB☯ & VORTEX DELTA HUB (เวอร์ชั่นปี 2027)", "☯DSNPLO HUB☯ & VORTEX DELTA HUB (2027 Edition)", Color3.fromRGB(120, 210, 255))
         addButton(newsP, "Discord: " .. Hub.Discord, "Copy Discord Link", function()
             Hub.Potex.Copy(Hub.Discord)
             Hub.Notify.Show("Discord", "คัดลอกลิงก์แล้ว!", Color3.fromRGB(88, 101, 242))
@@ -1562,26 +1657,49 @@ do
         UI.Gui, UI.Main = sg, main
         UI.ApplyTextSettings()
 
-        if Services.UserInputService.TouchEnabled then
+        -- Floating Camp Logo Ball (Visible on Mobile Delta & PC, draggable + tap to toggle)
+        do
             local mOld = p:FindFirstChild("Vortex_MobileToggle")
             if mOld then mOld:Destroy() end
-            local mSg = Instance.new("ScreenGui") mSg.Name = "Vortex_MobileToggle" mSg.ResetOnSpawn = false mSg.Parent = p
+            local mSg = Instance.new("ScreenGui")
+            mSg.Name = "Vortex_MobileToggle"
+            mSg.ResetOnSpawn = false
+            mSg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+            mSg.Parent = p
+
             local tb = Instance.new("TextButton")
-            tb.Size = UDim2.new(0, 48, 0, 48) tb.Position = UDim2.new(0, 16, 0.35, 0)
-            tb.BackgroundColor3 = Color3.fromRGB(20, 22, 32) tb.Text = "☯" tb.TextSize = 22
-            tb.Font = Enum.Font.GothamBold tb.TextColor3 = Color3.fromRGB(95, 185, 255) tb.Parent = mSg
-            corner(tb, 24)
+            tb.Size = UDim2.new(0, 52, 0, 52)
+            tb.Position = UDim2.new(0, 16, 0.35, 0)
+            tb.BackgroundColor3 = Color3.fromRGB(16, 20, 34)
+            tb.Text = ""
+            tb.TextSize = 22
+            tb.Font = Enum.Font.GothamBold
+            tb.TextColor3 = Color3.fromRGB(0, 225, 255)
+            tb.AutoButtonColor = false
+            tb.Parent = mSg
+            corner(tb, 26)
+
             local mLogo = Instance.new("ImageLabel")
-            mLogo.AnchorPoint = Vector2.new(0.5, 0.5) mLogo.Position = UDim2.new(0.5, 0, 0.5, 0)
-            mLogo.Size = UDim2.new(1, -4, 1, -4) mLogo.BackgroundTransparency = 1
-            mLogo.ScaleType = Enum.ScaleType.Fit mLogo.Visible = false mLogo.Parent = tb
-            corner(mLogo, 22)
-            registerLogoTarget(function(url)
-                mLogo.Image = url
-                mLogo.Visible = true
-                tb.Text = ""
-            end)
-            local ms = Instance.new("UIStroke") ms.Color = Color3.fromRGB(95, 185, 255) ms.Thickness = 1.6 ms.Parent = tb
+            mLogo.AnchorPoint = Vector2.new(0.5, 0.5)
+            mLogo.Position = UDim2.new(0.5, 0, 0.5, 0)
+            mLogo.Size = UDim2.new(1, -6, 1, -6)
+            mLogo.BackgroundTransparency = 1
+            mLogo.ScaleType = Enum.ScaleType.Fit
+            mLogo.Image = Hub.Potex.GetLogoUrl()
+            mLogo.Visible = true
+            mLogo.Parent = tb
+            corner(mLogo, 24)
+            Hub.Potex.RegisterLogoTarget(mLogo)
+
+            local ms = Instance.new("UIStroke")
+            ms.Color = Color3.new(1, 1, 1)
+            ms.Thickness = 2
+            ms.Parent = tb
+            local msGrad = Instance.new("UIGradient")
+            msGrad.Color = ColorSequence.new(Color3.fromRGB(0, 225, 255), Color3.fromRGB(145, 95, 255))
+            msGrad.Rotation = 45
+            msGrad.Parent = ms
+
             local mDrag, mStart, mPos, mMoved = false, nil, nil, false
             tb.InputBegan:Connect(function(inp)
                 if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then
@@ -1592,7 +1710,11 @@ do
                 if mDrag and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseMovement) then
                     local delta = inp.Position - mStart
                     if delta.Magnitude > 6 then mMoved = true end
-                    tb.Position = UDim2.new(mPos.X.Scale, mPos.X.Offset + delta.X, mPos.Y.Scale, mPos.Y.Offset + delta.Y)
+                    local vp = getViewport()
+                    local baseAbsX = mPos.X.Scale * vp.X + mPos.X.Offset
+                    local baseAbsY = mPos.Y.Scale * vp.Y + mPos.Y.Offset
+                    local cx, cy = clampPosOffset(baseAbsX + delta.X, baseAbsY + delta.Y, tb.AbsoluteSize.X, tb.AbsoluteSize.Y, 8)
+                    tb.Position = UDim2.new(0, cx, 0, cy)
                 end
             end))
             Services.AddConn(Services.UserInputService.InputEnded:Connect(function(inp)
@@ -1638,5 +1760,5 @@ do
     Hub.End = End
 end
 
-Hub.Notify.Show("☯DSNPLO HUB☯ & VORTEX DELTA", "พร้อมใช้งานบน " .. Hub.Potex.GetExecutor(), Color3.fromRGB(65, 205, 130))
+Hub.Notify.Show("☯DSNPLO HUB☯ & VORTEX DELTA [2027]", "พร้อมใช้งานเวอร์ชั่นปี 2027 บน " .. Hub.Potex.GetExecutor(), Color3.fromRGB(65, 205, 130))
 return Hub
