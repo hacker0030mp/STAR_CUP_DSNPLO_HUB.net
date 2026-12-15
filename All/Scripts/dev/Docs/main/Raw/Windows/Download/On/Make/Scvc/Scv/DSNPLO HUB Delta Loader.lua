@@ -11,9 +11,9 @@ local CONFIG = {
     BrandName = "☯DSNPLO HUB☯",
     Subtitle = "Delta Executor Script Loader",
     CorrectKey = "dsnplo☯hub",
-    LogoUrl = "https://cdn.phototourl.com/member/2026-12-11-3e6a9d44-2146-4d7c-a0dc-42ec10e6a9d4.png",
+    LogoUrl = "101092168567041",
     DiscordLink = "https://discord.gg/XPQePu42kH",
-    TargetScriptUrl = "https://raw.githubusercontent.com/hacker0030mp/STAR_CUP_DSNPLO_HUB.net/refs/heads/main/All/Scripts/dev/Docs/main/Raw/Windows/Pin/Scrop/Docs/Download/info/Definitely/DSNPLO_VORTEX_HUB.lua.txt",
+    TargetScriptUrl = "https://raw.githubusercontent.com/hacker0030mp/STAR_CUP_DSNPLO_HUB.net/refs/heads/main/All/Scripts/dev/Docs/main/Raw/Windows/Pin/Scrop/Docs/Download/info/Definitely/DSNPLO_VORTEX_HUB.lua",
     GuiName = "DSNPLO_HUB_Delta_Loader"
 }
 
