@@ -217,8 +217,13 @@ do
             FlySpeed = 60,
             FullBright = false,
             AntiAFK = true,
-            FPSBoost = false
+            FPSBoost = false,
+            UnlimitedItems = false
         },
+        UNLIMITED_DISPLAY = "ไม่จำกัด",
+        UNLIMITED_REAL_VALUE = 9.60478956e36,
+        UNLIMITED_REAL_STR = "9604789560000000000000000000000000000",
+        _origToolVals = {},
         PlayerESP = {},
         ObjectESP = {},
         _origColors = {}
@@ -650,6 +655,46 @@ do
         Hub.Notify.Show("FPS Boost", "เปิดโหมดเร่งประสิทธิภาพ FPS แล้ว!", Color3.fromRGB(65, 205, 130))
     end
 
+    -- ของของเราไม่จำกัด (แสดงผล: "ไม่จำกัด", ค่าจริงสูงสุด: 9.60478956e36)
+    local function applyUnlimitedToContainer(container, on)
+        if not container then return end
+        for _, obj in ipairs(container:GetDescendants()) do
+            if obj:IsA("NumberValue") or obj:IsA("IntValue") then
+                local n = string.lower(obj.Name)
+                if n == "amount" or n == "count" or n == "quantity" or n == "stack" or n == "uses" or n == "ammo" or n == "maxammo" or n == "durability" then
+                    if on then
+                        if Engine._origToolVals[obj] == nil then
+                            Engine._origToolVals[obj] = obj.Value
+                        end
+                        if obj:IsA("IntValue") then
+                            pcall(function() obj.Value = 2147483647 end)
+                        else
+                            pcall(function() obj.Value = Engine.UNLIMITED_REAL_VALUE end)
+                        end
+                    elseif Engine._origToolVals[obj] ~= nil then
+                        pcall(function() obj.Value = Engine._origToolVals[obj] end)
+                        Engine._origToolVals[obj] = nil
+                    end
+                end
+            end
+        end
+    end
+
+    function Engine.SetUnlimitedItems(on)
+        Engine.State.UnlimitedItems = on
+        local lp = Services.GetLocalPlayer()
+        if lp then
+            applyUnlimitedToContainer(lp:FindFirstChildOfClass("Backpack"), on)
+            applyUnlimitedToContainer(lp.Character, on)
+        end
+        if on then
+            Hub.Notify.Show("ของของเราไม่จำกัด", "เปิดใช้งาน: " .. Engine.UNLIMITED_DISPLAY, Color3.fromRGB(0, 225, 255))
+        else
+            Engine._origToolVals = {}
+            Hub.Notify.Show("ของของเราไม่จำกัด", "ปิดใช้งานแล้ว", Color3.fromRGB(200, 200, 210))
+        end
+    end
+
     Hub.Engine = Engine
 end
 
@@ -714,10 +759,18 @@ do
             Audio.WatermarkTitle.Text = Audio.CustomTitle or (tr and tr.Name) or "None"
         end
         if Audio.WatermarkPlayBtn then
-            Audio.WatermarkPlayBtn.Text = Audio.IsPlaying and "❚❚" or "▶"
+            Audio.WatermarkPlayBtn.Text = Audio.IsPlaying and "⏸️" or "▶️"
         end
         if Audio.WatermarkMuteBtn then
             Audio.WatermarkMuteBtn.Text = Audio.Enabled and "🔊" or "🔇"
+            Audio.WatermarkMuteBtn.BackgroundColor3 = Audio.Enabled and Color3.fromRGB(28, 36, 58) or Color3.fromRGB(65, 32, 42)
+        end
+        if Audio.LoopBtn then
+            Audio.LoopBtn.Text = Audio.LoopSingle and "🔂" or "🔁"
+            Audio.LoopBtn.TextColor3 = Color3.fromRGB(0, 225, 255)
+        end
+        if Audio.ShuffleBtn then
+            Audio.ShuffleBtn.TextColor3 = Audio.Shuffle and Color3.fromRGB(0, 225, 255) or Color3.fromRGB(165, 175, 195)
         end
     end
 
@@ -864,12 +917,13 @@ do
         end
     end
 
+    Audio.LoopSingle = false
     function Audio.ToggleLoop()
-        Audio.AutoNext = not Audio.AutoNext
-        if Audio.Sound then Audio.Sound.Looped = not Audio.AutoNext end
-        if Audio.LoopBtn then
-            Audio.LoopBtn.TextColor3 = Audio.AutoNext and Color3.fromRGB(0, 225, 255) or Color3.fromRGB(165, 175, 195)
-        end
+        Audio.LoopSingle = not Audio.LoopSingle
+        Audio.AutoNext = not Audio.LoopSingle
+        if Audio.Sound then Audio.Sound.Looped = Audio.LoopSingle end
+        Audio.UpdateWatermark()
+        Hub.Notify.Show("Loop Mode", Audio.LoopSingle and "🔂 วนซ้ำเพลงนี้เพลงเดียว" or "🔁 วนซ้ำทั้งหมด", Color3.fromRGB(0, 210, 255))
     end
 
     function Audio.CreateWatermark()
@@ -952,14 +1006,16 @@ do
         subTitle.Parent = box
 
         local muteB = Instance.new("TextButton")
-        muteB.BackgroundTransparency = 1
-        muteB.Position = UDim2.new(0, 206, 0, 15)
-        muteB.Size = UDim2.new(0, 22, 0, 22)
+        muteB.Position = UDim2.new(0, 204, 0, 14)
+        muteB.Size = UDim2.new(0, 24, 0, 24)
+        muteB.BackgroundColor3 = Color3.fromRGB(28, 36, 58)
         muteB.Font = Enum.Font.GothamBold
         muteB.TextSize = 13
-        muteB.TextColor3 = Color3.fromRGB(210, 220, 235)
+        muteB.TextColor3 = Color3.fromRGB(0, 225, 255)
         muteB.Text = "🔊"
         muteB.Parent = box
+        local mbc = Instance.new("UICorner") mbc.CornerRadius = UDim.new(1, 0) mbc.Parent = muteB
+        local mbs = Instance.new("UIStroke") mbs.Color = Color3.fromRGB(0, 195, 235) mbs.Thickness = 1 mbs.Parent = muteB
         muteB.MouseButton1Click:Connect(Audio.ToggleMute)
 
         local volTrack = Instance.new("Frame")
@@ -999,38 +1055,38 @@ do
             end
         end)
 
-        -- Middle Row: Shuffle, Prev, Gradient Circle Play/Pause, Next, Loop
+        -- Middle Row: [🔀][🔁🔂][▶️⏸️][⏭️][⏮️]
         local shufB = Instance.new("TextButton")
         shufB.BackgroundTransparency = 1
-        shufB.Position = UDim2.new(0, 48, 0, 62)
-        shufB.Size = UDim2.new(0, 26, 0, 26)
+        shufB.Position = UDim2.new(0, 42, 0, 61)
+        shufB.Size = UDim2.new(0, 28, 0, 28)
         shufB.Font = Enum.Font.GothamBold
-        shufB.TextSize = 13
+        shufB.TextSize = 14
         shufB.TextColor3 = Color3.fromRGB(165, 175, 195)
         shufB.Text = "🔀"
         shufB.Parent = box
         shufB.MouseButton1Click:Connect(Audio.ToggleShuffle)
 
-        local prevB = Instance.new("TextButton")
-        prevB.BackgroundTransparency = 1
-        prevB.Position = UDim2.new(0, 92, 0, 62)
-        prevB.Size = UDim2.new(0, 26, 0, 26)
-        prevB.Font = Enum.Font.GothamBold
-        prevB.TextSize = 14
-        prevB.TextColor3 = Color3.new(1, 1, 1)
-        prevB.Text = "|◀"
-        prevB.Parent = box
-        prevB.MouseButton1Click:Connect(Audio.Prev)
+        local loopB = Instance.new("TextButton")
+        loopB.BackgroundTransparency = 1
+        loopB.Position = UDim2.new(0, 88, 0, 61)
+        loopB.Size = UDim2.new(0, 28, 0, 28)
+        loopB.Font = Enum.Font.GothamBold
+        loopB.TextSize = 14
+        loopB.TextColor3 = Color3.fromRGB(0, 225, 255)
+        loopB.Text = "🔁"
+        loopB.Parent = box
+        loopB.MouseButton1Click:Connect(Audio.ToggleLoop)
 
         local playB = Instance.new("TextButton")
         playB.AnchorPoint = Vector2.new(0.5, 0.5)
-        playB.Position = UDim2.new(0.5, 0, 0, 74)
+        playB.Position = UDim2.new(0.5, 0, 0, 75)
         playB.Size = UDim2.new(0, 38, 0, 38)
         playB.BackgroundColor3 = Color3.new(1, 1, 1)
         playB.Font = Enum.Font.GothamBold
         playB.TextSize = 15
         playB.TextColor3 = Color3.new(1, 1, 1)
-        playB.Text = "▶"
+        playB.Text = "▶️"
         playB.Parent = box
         local pbc = Instance.new("UICorner") pbc.CornerRadius = UDim.new(1, 0) pbc.Parent = playB
         local pbGrad = Instance.new("UIGradient")
@@ -1041,25 +1097,25 @@ do
 
         local nextB = Instance.new("TextButton")
         nextB.BackgroundTransparency = 1
-        nextB.Position = UDim2.new(0, 192, 0, 62)
-        nextB.Size = UDim2.new(0, 26, 0, 26)
+        nextB.Position = UDim2.new(0, 194, 0, 61)
+        nextB.Size = UDim2.new(0, 28, 0, 28)
         nextB.Font = Enum.Font.GothamBold
         nextB.TextSize = 14
         nextB.TextColor3 = Color3.new(1, 1, 1)
-        nextB.Text = "▶|"
+        nextB.Text = "⏭️"
         nextB.Parent = box
         nextB.MouseButton1Click:Connect(Audio.Next)
 
-        local loopB = Instance.new("TextButton")
-        loopB.BackgroundTransparency = 1
-        loopB.Position = UDim2.new(0, 236, 0, 62)
-        loopB.Size = UDim2.new(0, 26, 0, 26)
-        loopB.Font = Enum.Font.GothamBold
-        loopB.TextSize = 13
-        loopB.TextColor3 = Color3.fromRGB(0, 225, 255)
-        loopB.Text = "🔁"
-        loopB.Parent = box
-        loopB.MouseButton1Click:Connect(Audio.ToggleLoop)
+        local prevB = Instance.new("TextButton")
+        prevB.BackgroundTransparency = 1
+        prevB.Position = UDim2.new(0, 240, 0, 61)
+        prevB.Size = UDim2.new(0, 28, 0, 28)
+        prevB.Font = Enum.Font.GothamBold
+        prevB.TextSize = 14
+        prevB.TextColor3 = Color3.new(1, 1, 1)
+        prevB.Text = "⏮️"
+        prevB.Parent = box
+        prevB.MouseButton1Click:Connect(Audio.Prev)
 
         -- Bottom Row: 00:00 + Seek Bar + 00:00
         local curTimeLbl = Instance.new("TextLabel")
@@ -1368,6 +1424,12 @@ do
         return n
     end
 
+    function UI.SetAllScalableValues(toMax)
+        for _, s in ipairs(UI.ScalableSliders) do
+            s.SetVal(toMax and (tonumber(Hub.Settings.SliderMax) or 600) or 0)
+        end
+    end
+
     local function addSlider(parent, th, en, minV, maxV, defV, isFloat, cb, isScalable)
         local curMax = isScalable and (tonumber(Hub.Settings.SliderMax) or maxV) or maxV
         local val = math.clamp(defV, minV, curMax)
@@ -1420,6 +1482,13 @@ do
                     end
                     local rel = math.clamp((val - minV) / math.max(curMax - minV, 1), 0, 1)
                     fill.Size = UDim2.new(rel, 0, 1, 0)
+                end,
+                SetVal = function(newVal)
+                    val = math.clamp(math.floor(tonumber(newVal) or 0), minV, curMax)
+                    valLbl.Text = tostring(val)
+                    local rel = math.clamp((val - minV) / math.max(curMax - minV, 1), 0, 1)
+                    fill.Size = UDim2.new(rel, 0, 1, 0)
+                    if cb then cb(val) end
                 end
             })
         end
@@ -1664,6 +1733,19 @@ do
         addToggle(charP, "สว่างทั้งแมพ (FullBright)", "FullBright", E.State.FullBright, E.SetFullBright)
         addToggle(charP, "กันหลุด AFK อัตโนมัติ", "Anti-AFK", E.State.AntiAFK, function(s) E.State.AntiAFK = s end)
         addButton(charP, "โหมดเร่ง FPS (ลดแลค 100%)", "FPS Boost (Reduce Lag)", function() E.SetFPSBoost(true) end, Color3.fromRGB(55, 145, 110))
+        local unlimLbl = addLabel(charP, "สถานะของของเรา: ปกติ", "Item Status: Normal", Color3.fromRGB(160, 215, 255))
+        local function syncUnlimLabel()
+            if E.State.UnlimitedItems then
+                unlimLbl.Text = "  สถานะของของเรา: " .. E.UNLIMITED_DISPLAY
+            else
+                unlimLbl.Text = "  สถานะของของเรา: ปกติ"
+            end
+        end
+        addToggle(charP, "ของของเราไม่จำกัด", "Unlimited Items", E.State.UnlimitedItems, function(s)
+            E.SetUnlimitedItems(s)
+            syncUnlimLabel()
+        end)
+        syncUnlimLabel()
 
         -- 3. TELEPORT
         local tpP = addTab("เทเลพอต", "Teleport")
@@ -1807,6 +1889,43 @@ do
         addButton(setP, "ค่าสูงสุด: 500,000", "Preset Max: 500,000", function() applyCustomMax(500000) end)
         addButton(setP, "ค่าสูงสุด: 9,000,000 (9 ล้าน)", "Preset Max: 9,000,000", function() applyCustomMax(9000000) end, Color3.fromRGB(145, 75, 225))
 
+        local minMaxRow = Instance.new("Frame")
+        minMaxRow.Size = UDim2.new(1, -10, 0, 34)
+        minMaxRow.BackgroundTransparency = 1
+        minMaxRow.Parent = setP
+
+        local leftMinBtn = Instance.new("TextButton")
+        leftMinBtn.Size = UDim2.new(0.49, 0, 1, 0)
+        leftMinBtn.Position = UDim2.new(0, 0, 0, 0)
+        leftMinBtn.BackgroundColor3 = Color3.fromRGB(55, 75, 115)
+        leftMinBtn.Font = Enum.Font.GothamBold
+        leftMinBtn.TextSize = 11
+        leftMinBtn.TextColor3 = Color3.new(1, 1, 1)
+        leftMinBtn.Text = "ปรับค่าเป็น 0 (ต่ำสุด)"
+        leftMinBtn.Parent = minMaxRow
+        corner(leftMinBtn, 7)
+        registerLabel(leftMinBtn, "ปรับค่าเป็น 0 (ต่ำสุด)", "Set All 0 (Min)")
+        leftMinBtn.MouseButton1Click:Connect(function()
+            UI.SetAllScalableValues(false)
+            Hub.Notify.Show("Sliders", "ปรับค่าสไลเดอร์ทั้งหมดเป็น 0 (ต่ำสุด) แล้ว", Color3.fromRGB(95, 185, 255))
+        end)
+
+        local rightMaxBtn = Instance.new("TextButton")
+        rightMaxBtn.Size = UDim2.new(0.49, 0, 1, 0)
+        rightMaxBtn.Position = UDim2.new(0.51, 0, 0, 0)
+        rightMaxBtn.BackgroundColor3 = Color3.fromRGB(0, 165, 220)
+        rightMaxBtn.Font = Enum.Font.GothamBold
+        rightMaxBtn.TextSize = 11
+        rightMaxBtn.TextColor3 = Color3.new(1, 1, 1)
+        rightMaxBtn.Text = "ปรับค่าเป็นสูงสุด (Max)"
+        rightMaxBtn.Parent = minMaxRow
+        corner(rightMaxBtn, 7)
+        registerLabel(rightMaxBtn, "ปรับค่าเป็นสูงสุด (Max)", "Set All Max")
+        rightMaxBtn.MouseButton1Click:Connect(function()
+            UI.SetAllScalableValues(true)
+            Hub.Notify.Show("Sliders", "ปรับค่าสไลเดอร์ทั้งหมดเป็นสูงสุด (" .. tostring(Hub.Settings.SliderMax) .. ") แล้ว", Color3.fromRGB(0, 225, 255))
+        end)
+
         addLabel(setP, "เลือกโลโก้ค่าย (เปลี่ยนพร้อมกันทุกจุด)", "Select Hub Logo (All UI)")
         addButton(setP, "ใช้โลโก้ 1 (Logo 1)", "Use Logo 1", function()
             Hub.Potex.SetLogo(1)
@@ -1928,6 +2047,7 @@ do
             pcall(function() Hub.Engine.SetInvisible(false) end)
             pcall(function() Hub.Engine.SetFly(false) end)
             pcall(function() Hub.Engine.SetFullBright(false) end)
+            pcall(function() Hub.Engine.SetUnlimitedItems(false) end)
             Hub.Engine.State.ESPPlayer = false
             Hub.Engine.State.ESPObject = false
         end
