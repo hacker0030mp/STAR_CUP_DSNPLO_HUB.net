@@ -36,7 +36,8 @@ local Hub = {
         TextOpacity = 1.0,
         AutoSave = true,
         AutoLoad = true,
-        LogoIndex = 1
+        LogoIndex = 1,
+        SliderMax = 600
     }
 }
 env.DSNPLO_VortexHub = Hub
@@ -125,6 +126,7 @@ do
         TweenService = game:GetService("TweenService"),
         HttpService = game:GetService("HttpService"),
         SoundService = game:GetService("SoundService"),
+        Lighting = game:GetService("Lighting"),
         Workspace = game:GetService("Workspace"),
         Stats = game:GetService("Stats"),
         Lighting = game:GetService("Lighting")
@@ -210,7 +212,12 @@ do
             ESPObject = false,
             ESPObjectRange = 250,
             ESPShowName = true,
-            ESPShowDist = true
+            ESPShowDist = true,
+            FlyEnabled = false,
+            FlySpeed = 60,
+            FullBright = false,
+            AntiAFK = true,
+            FPSBoost = false
         },
         PlayerESP = {},
         ObjectESP = {},
@@ -531,6 +538,117 @@ do
             end
         end
     end))
+
+    -- Fly (Camera-Relative Smooth Flight for Mobile Delta & PC)
+    local flyBV, flyBG = nil, nil
+    local function stopFly()
+        if flyBV then pcall(function() flyBV:Destroy() end) flyBV = nil end
+        if flyBG then pcall(function() flyBG:Destroy() end) flyBG = nil end
+        local hum = getHum()
+        if hum then hum.PlatformStand = false end
+    end
+
+    function Engine.SetFly(on)
+        Engine.State.FlyEnabled = on
+        if not on then stopFly() return end
+        local root = getRoot()
+        local hum = getHum()
+        if not root or not hum then return end
+        stopFly()
+        hum.PlatformStand = true
+        flyBV = Instance.new("BodyVelocity")
+        flyBV.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+        flyBV.Velocity = Vector3.zero
+        flyBV.Parent = root
+
+        flyBG = Instance.new("BodyGyro")
+        flyBG.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
+        flyBG.P = 9e4
+        flyBG.CFrame = root.CFrame
+        flyBG.Parent = root
+    end
+
+    Services.AddConn(Services.RunService.RenderStepped:Connect(function()
+        if not Engine.State.FlyEnabled then return end
+        local root = getRoot()
+        local hum = getHum()
+        local cam = Services.Workspace.CurrentCamera
+        if not root or not hum or not cam then return end
+        if not flyBV or not flyBV.Parent then Engine.SetFly(true) return end
+        local moveDir = hum.MoveDirection
+        local vel = Vector3.zero
+        if moveDir.Magnitude > 0.05 then
+            local camCF = cam.CFrame
+            local lookFlat = Vector3.new(camCF.LookVector.X, 0, camCF.LookVector.Z)
+            local rightFlat = Vector3.new(camCF.RightVector.X, 0, camCF.RightVector.Z)
+            local fwdAmt = lookFlat.Magnitude > 0.01 and moveDir:Dot(lookFlat.Unit) or 0
+            local sideAmt = rightFlat.Magnitude > 0.01 and moveDir:Dot(rightFlat.Unit) or 0
+            vel = (camCF.LookVector * fwdAmt + camCF.RightVector * sideAmt)
+            if vel.Magnitude > 0.01 then vel = vel.Unit * Engine.State.FlySpeed end
+        end
+        if Services.UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+            vel = vel + Vector3.new(0, Engine.State.FlySpeed, 0)
+        elseif Services.UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
+            vel = vel - Vector3.new(0, Engine.State.FlySpeed, 0)
+        end
+        flyBV.Velocity = vel
+        flyBG.CFrame = cam.CFrame
+    end))
+
+    -- FullBright (สว่างทั้งแมพ)
+    local origLight = nil
+    function Engine.SetFullBright(on)
+        Engine.State.FullBright = on
+        local L = Services.Lighting
+        if on then
+            if not origLight then
+                origLight = {
+                    Brightness = L.Brightness,
+                    ClockTime = L.ClockTime,
+                    FogEnd = L.FogEnd,
+                    GlobalShadows = L.GlobalShadows,
+                    Ambient = L.Ambient
+                }
+            end
+            L.Brightness = 2.5
+            L.ClockTime = 14
+            L.FogEnd = 100000
+            L.GlobalShadows = false
+            L.Ambient = Color3.fromRGB(190, 190, 190)
+        elseif origLight then
+            L.Brightness = origLight.Brightness
+            L.ClockTime = origLight.ClockTime
+            L.FogEnd = origLight.FogEnd
+            L.GlobalShadows = origLight.GlobalShadows
+            L.Ambient = origLight.Ambient
+        end
+    end
+
+    -- Anti-AFK (กันหลุด AFK)
+    if lpInit then
+        Services.AddConn(lpInit.Idled:Connect(function()
+            if Engine.State.AntiAFK then
+                pcall(function()
+                    local vu = game:GetService("VirtualUser")
+                    vu:CaptureController()
+                    vu:ClickButton2(Vector2.new())
+                end)
+            end
+        end))
+    end
+
+    -- FPS Boost (ลดแลค/เร่ง FPS)
+    function Engine.SetFPSBoost(on)
+        Engine.State.FPSBoost = on
+        if not on then return end
+        pcall(function() Services.Lighting.GlobalShadows = false end)
+        for _, v in ipairs(Services.Workspace:GetDescendants()) do
+            if v:IsA("ParticleEmitter") or v:IsA("Trail") or v:IsA("Smoke") or v:IsA("Fire") or v:IsA("Sparkles") then
+                pcall(function() v.Enabled = false end)
+            end
+        end
+        Hub.Notify.Show("FPS Boost", "เปิดโหมดเร่งประสิทธิภาพ FPS แล้ว!", Color3.fromRGB(65, 205, 130))
+    end
 
     Hub.Engine = Engine
 end
@@ -1145,6 +1263,9 @@ do
             if Hub.Potex and Hub.Potex.SetLogo then
                 pcall(Hub.Potex.SetLogo, Hub.Settings.LogoIndex)
             end
+            if Hub.UI and Hub.UI.SetSliderMax then
+                pcall(Hub.UI.SetSliderMax, Hub.Settings.SliderMax)
+            end
             if Hub.UI and Hub.UI.ApplyTextSettings then
                 pcall(Hub.UI.ApplyTextSettings)
             end
@@ -1237,8 +1358,19 @@ do
         btn.MouseButton1Click:Connect(function() st = not st sync() if cb then cb(st) end end)
     end
 
-    local function addSlider(parent, th, en, minV, maxV, defV, isFloat, cb)
-        local val = math.clamp(defV, minV, maxV)
+    UI.ScalableSliders = {}
+    function UI.SetSliderMax(newMax)
+        local n = math.clamp(math.floor(tonumber(newMax) or 600), 100, 9000000)
+        Hub.Settings.SliderMax = n
+        for _, s in ipairs(UI.ScalableSliders) do
+            s.SetMax(n)
+        end
+        return n
+    end
+
+    local function addSlider(parent, th, en, minV, maxV, defV, isFloat, cb, isScalable)
+        local curMax = isScalable and (tonumber(Hub.Settings.SliderMax) or maxV) or maxV
+        local val = math.clamp(defV, minV, curMax)
         local row = Instance.new("Frame")
         row.Size = UDim2.new(1, -10, 0, 48)
         row.BackgroundColor3 = Color3.fromRGB(28, 31, 44)
@@ -1247,13 +1379,13 @@ do
         corner(row, 7)
 
         local lbl = Instance.new("TextLabel")
-        lbl.BackgroundTransparency = 1 lbl.Position = UDim2.new(0, 10, 0, 4) lbl.Size = UDim2.new(1, -70, 0, 18)
+        lbl.BackgroundTransparency = 1 lbl.Position = UDim2.new(0, 10, 0, 4) lbl.Size = UDim2.new(1, -110, 0, 18)
         lbl.Font = Enum.Font.GothamSemibold lbl.TextSize = 12 lbl.TextXAlignment = Enum.TextXAlignment.Left
         lbl.TextColor3 = Color3.fromRGB(235, 240, 250) lbl.Text = th lbl.Parent = row
         registerLabel(lbl, th, en)
 
         local valLbl = Instance.new("TextLabel")
-        valLbl.BackgroundTransparency = 1 lbl.ZIndex = 2 valLbl.Position = UDim2.new(1, -66, 0, 4) valLbl.Size = UDim2.new(0, 56, 0, 18)
+        valLbl.BackgroundTransparency = 1 lbl.ZIndex = 2 valLbl.Position = UDim2.new(1, -105, 0, 4) valLbl.Size = UDim2.new(0, 95, 0, 18)
         valLbl.Font = Enum.Font.GothamBold valLbl.TextSize = 12 valLbl.TextXAlignment = Enum.TextXAlignment.Right
         valLbl.TextColor3 = Color3.fromRGB(95, 180, 255) valLbl.Text = tostring(val) valLbl.Parent = row
 
@@ -1263,7 +1395,7 @@ do
         corner(track, 4)
 
         local fill = Instance.new("Frame")
-        fill.Size = UDim2.new((val - minV) / (maxV - minV), 0, 1, 0)
+        fill.Size = UDim2.new(math.clamp((val - minV) / math.max(curMax - minV, 1), 0, 1), 0, 1, 0)
         fill.BackgroundColor3 = Color3.fromRGB(75, 160, 255) fill.BorderSizePixel = 0 fill.Parent = track
         corner(fill, 4)
 
@@ -1271,10 +1403,25 @@ do
         local function updateFromX(absX)
             local rel = math.clamp((absX - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1)
             fill.Size = UDim2.new(rel, 0, 1, 0)
-            local raw = minV + (maxV - minV) * rel
+            local raw = minV + (curMax - minV) * rel
             val = isFloat and (math.floor(raw * 10) / 10) or math.floor(raw + 0.5)
             valLbl.Text = tostring(val)
             if cb then cb(val) end
+        end
+
+        if isScalable then
+            table.insert(UI.ScalableSliders, {
+                SetMax = function(newMax)
+                    curMax = math.max(minV + 1, newMax)
+                    if val > curMax then
+                        val = curMax
+                        valLbl.Text = tostring(val)
+                        if cb then cb(val) end
+                    end
+                    local rel = math.clamp((val - minV) / math.max(curMax - minV, 1), 0, 1)
+                    fill.Size = UDim2.new(rel, 0, 1, 0)
+                end
+            })
         end
 
         track.InputBegan:Connect(function(inp)
@@ -1506,16 +1653,21 @@ do
         -- 2. CHARACTER
         local charP = addTab("ตัวละคร", "Character")
         addToggle(charP, "เปิดใช้งานความเร็วเคลื่อนไหว", "Enable WalkSpeed", E.State.SpeedEnabled, function(s) E.State.SpeedEnabled = s end)
-        addSlider(charP, "ความเร็วเคลื่อนไหว", "WalkSpeed", 0, 600, E.State.WalkSpeed, false, function(v) E.State.WalkSpeed = v end)
+        addSlider(charP, "ความเร็วเคลื่อนไหว", "WalkSpeed", 0, 600, E.State.WalkSpeed, false, function(v) E.State.WalkSpeed = v end, true)
         addToggle(charP, "เปิดใช้งานความสูงกระโดด", "Enable JumpPower", E.State.JumpEnabled, function(s) E.State.JumpEnabled = s end)
-        addSlider(charP, "ความสูงกระโดด", "JumpPower", 0, 600, E.State.JumpPower, false, function(v) E.State.JumpPower = v end)
+        addSlider(charP, "ความสูงกระโดด", "JumpPower", 0, 600, E.State.JumpPower, false, function(v) E.State.JumpPower = v end, true)
+        addToggle(charP, "บินอิสระ (Fly)", "Fly Mode", E.State.FlyEnabled, E.SetFly)
+        addSlider(charP, "ความเร็วในการบิน", "Fly Speed", 0, 600, E.State.FlySpeed, false, function(v) E.State.FlySpeed = v end, true)
         addToggle(charP, "ล่องหน (ตัวเองเห็นเป็นสีเทา)", "Invisibility (Gray Local)", E.State.Invisible, E.SetInvisible)
         addToggle(charP, "กระโดดไม่จำกัด", "Infinite Jump", E.State.InfiniteJump, function(s) E.State.InfiniteJump = s end)
         addToggle(charP, "ทะลุ (กำแพง, พื้น, บล็อก)", "Noclip", E.State.Noclip, function(s) E.State.Noclip = s end)
+        addToggle(charP, "สว่างทั้งแมพ (FullBright)", "FullBright", E.State.FullBright, E.SetFullBright)
+        addToggle(charP, "กันหลุด AFK อัตโนมัติ", "Anti-AFK", E.State.AntiAFK, function(s) E.State.AntiAFK = s end)
+        addButton(charP, "โหมดเร่ง FPS (ลดแลค 100%)", "FPS Boost (Reduce Lag)", function() E.SetFPSBoost(true) end, Color3.fromRGB(55, 145, 110))
 
         -- 3. TELEPORT
         local tpP = addTab("เทเลพอต", "Teleport")
-        addSlider(tpP, "ความไกลของเทเลพอต", "Teleport Distance", 0, 600, E.State.TeleportDist, false, function(v) E.State.TeleportDist = v end)
+        addSlider(tpP, "ความไกลของเทเลพอต", "Teleport Distance", 0, 600, E.State.TeleportDist, false, function(v) E.State.TeleportDist = v end, true)
         addButton(tpP, "เทเลพอตไปข้างหน้า", "Teleport Forward", E.TeleportForward)
         addButton(tpP, "เทเลพอตหลบหนี (ไม่ออกนอกแมพ)", "Escape Teleport (In-Map)", E.TeleportEscape, Color3.fromRGB(55, 145, 110))
         addButton(tpP, "เทเลพอตแบบสุ่ม (ไม่ออกนอกแมพ)", "Random Teleport (In-Map)", E.TeleportRandom, Color3.fromRGB(85, 115, 200))
@@ -1547,9 +1699,9 @@ do
         -- 4. ESP (มอง)
         local espP = addTab("มอง (ESP)", "ESP")
         addToggle(espP, "มองผู้เล่น (Player)", "ESP Players", E.State.ESPPlayer, function(s) E.State.ESPPlayer = s end)
-        addSlider(espP, "ระยะมองผู้เล่น", "Player ESP Range", 0, 600, E.State.ESPPlayerRange, false, function(v) E.State.ESPPlayerRange = v end)
+        addSlider(espP, "ระยะมองผู้เล่น", "Player ESP Range", 0, 600, E.State.ESPPlayerRange, false, function(v) E.State.ESPPlayerRange = v end, true)
         addToggle(espP, "มองสิ่งของ / วัตถุ", "ESP Objects", E.State.ESPObject, function(s) E.State.ESPObject = s end)
-        addSlider(espP, "ระยะมองสิ่งของ / วัตถุ", "Object ESP Range", 0, 600, E.State.ESPObjectRange, false, function(v) E.State.ESPObjectRange = v end)
+        addSlider(espP, "ระยะมองสิ่งของ / วัตถุ", "Object ESP Range", 0, 600, E.State.ESPObjectRange, false, function(v) E.State.ESPObjectRange = v end, true)
         addToggle(espP, "บอกชื่อวัตถุและผู้เล่น", "Show Names", E.State.ESPShowName, function(s) E.State.ESPShowName = s end)
         addToggle(espP, "บอกระยะทางวัตถุและผู้เล่น", "Show Distance", E.State.ESPShowDist, function(s) E.State.ESPShowDist = s end)
 
@@ -1625,6 +1777,35 @@ do
         end)
         addToggle(setP, "เซฟอัตโนมัติ", "Auto Save", Hub.Settings.AutoSave, function(s) Hub.Settings.AutoSave = s end)
         addToggle(setP, "โหลดอัตโนมัติ", "Auto Load", Hub.Settings.AutoLoad, function(s) Hub.Settings.AutoLoad = s end)
+
+        addLabel(setP, "ตั้งค่าค่าสูงสุดของสไลเดอร์ (สูงสุด 9,000,000)", "Slider Max Limit (Up to 9,000,000)")
+        local maxBox = Instance.new("TextBox")
+        maxBox.Size = UDim2.new(1, -10, 0, 34)
+        maxBox.BackgroundColor3 = Color3.fromRGB(26, 30, 44)
+        maxBox.Font = Enum.Font.Gotham
+        maxBox.TextSize = 12
+        maxBox.TextColor3 = Color3.new(1, 1, 1)
+        maxBox.PlaceholderColor3 = Color3.fromRGB(140, 150, 175)
+        maxBox.PlaceholderText = "ใส่ค่าสูงสุดของสไลเดอร์ (100 - 9000000)"
+        maxBox.Text = tostring(Hub.Settings.SliderMax or 600)
+        maxBox.ClearTextOnFocus = false
+        maxBox.Parent = setP
+        corner(maxBox, 7)
+
+        local function applyCustomMax(n)
+            local applied = UI.SetSliderMax(n)
+            maxBox.Text = tostring(applied)
+            Hub.Notify.Show("Slider Max", "ตั้งค่าสูงสุดสไลเดอร์เป็น " .. tostring(applied) .. " แล้ว", Color3.fromRGB(0, 210, 255))
+        end
+
+        addButton(setP, "ใช้ค่าสูงสุดที่กรอกนี้", "Apply Custom Max", function()
+            applyCustomMax(maxBox.Text)
+        end, Color3.fromRGB(0, 165, 220))
+        addButton(setP, "ค่าสูงสุด: 600 (มาตรฐาน)", "Preset Max: 600", function() applyCustomMax(600) end)
+        addButton(setP, "ค่าสูงสุด: 5,000", "Preset Max: 5,000", function() applyCustomMax(5000) end)
+        addButton(setP, "ค่าสูงสุด: 50,000", "Preset Max: 50,000", function() applyCustomMax(50000) end)
+        addButton(setP, "ค่าสูงสุด: 500,000", "Preset Max: 500,000", function() applyCustomMax(500000) end)
+        addButton(setP, "ค่าสูงสุด: 9,000,000 (9 ล้าน)", "Preset Max: 9,000,000", function() applyCustomMax(9000000) end, Color3.fromRGB(145, 75, 225))
 
         addLabel(setP, "เลือกโลโก้ค่าย (เปลี่ยนพร้อมกันทุกจุด)", "Select Hub Logo (All UI)")
         addButton(setP, "ใช้โลโก้ 1 (Logo 1)", "Use Logo 1", function()
@@ -1745,6 +1926,8 @@ do
         if Hub.Config then Hub.Config.Running = false end
         if Hub.Engine then
             pcall(function() Hub.Engine.SetInvisible(false) end)
+            pcall(function() Hub.Engine.SetFly(false) end)
+            pcall(function() Hub.Engine.SetFullBright(false) end)
             Hub.Engine.State.ESPPlayer = false
             Hub.Engine.State.ESPObject = false
         end
