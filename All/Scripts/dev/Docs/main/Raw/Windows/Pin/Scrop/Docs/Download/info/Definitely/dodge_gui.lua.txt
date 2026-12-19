@@ -1,0 +1,1447 @@
+--============================================================
+-- ชื่อสคริปต์ : GUI แมพ "หลบหลีก" (Dark Purple Edition)
+-- ภาษา       : Lua / Luau (Roblox)
+-- ธีมสี      : ดำม่วง (Dark Obsidian & Electric Purple)
+-- คุณสมบัติ  :
+--   1) วงกลมลายน้ำที่ลากได้ (Draggable Circular Watermark) คลิกเพื่อเปิด/ปิด GUI
+--   2) จัดวางด้านซ้ายบนเล็กน้อย ไม่บังหน้าจอ ลากย้ายหน้าต่างหลักได้ทั้ง PC & มือถือ
+--   3) Tab (แท็บเลือกฟังก์ชัน) ตอบสนองไว มีเอฟเฟกต์เปลี่ยนสีและแถบไฮไลต์
+--   4) Toggle (สวิตช์เปิด-ปิด) แอนิเมชันลื่นไหล พร้อมระบบเชื่อมต่อเหตุการณ์
+--   5) Slider (แถบเลื่อนปรับค่า) รองรับทั้งเมาส์และการสัมผัส ล็อกช่วงค่าแม่นยำ
+--   6) TextBox (ช่องกรอกข้อความ) ตอบสนองขณะพิมพ์และยืนยันค่า ซิงค์กับระบบได้จริง
+--   7) ระบบจัดการ Connection & Respawn ปลอดภัย ไม่มีบัค ไม่มีค้าง
+--============================================================
+
+-- Services
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+local Camera = workspace.CurrentCamera
+
+--============================================================
+-- ลบ GUI ตัวเก่า (กันสคริปต์ซ้อนกันเมื่อรันซ้ำ)
+--============================================================
+local GUI_NAME = "DodgeMap_DarkPurple_GUI"
+
+local function SafeDestroyExisting(parent)
+    if not parent then return end
+    local existing = parent:FindFirstChild(GUI_NAME)
+    if existing then
+        existing:Destroy()
+    end
+end
+
+local function GetSafeGuiParent()
+    -- รองรับทั้ง Roblox Studio (PlayerGui) และสภาพแวดล้อมอื่น
+    local ok, target = pcall(function()
+        if typeof(gethui) == "function" then
+            return gethui()
+        end
+        return CoreGui
+    end)
+    if ok and target then
+        local testOk = pcall(function()
+            local temp = Instance.new("Folder")
+            temp.Name = "__test_gui_access"
+            temp.Parent = target
+            temp:Destroy()
+        end)
+        if testOk then
+            return target
+        end
+    end
+    return PlayerGui
+end
+
+local GuiParent = GetSafeGuiParent()
+SafeDestroyExisting(PlayerGui)
+SafeDestroyExisting(GuiParent)
+
+--============================================================
+-- ระบบจัดการ State & Connections (ป้องกัน Memory Leak 100%)
+--============================================================
+local Connections = {}
+local function TrackConnection(conn)
+    if conn then
+        table.insert(Connections, conn)
+    end
+    return conn
+end
+
+local State = {
+    WindowOpen = true,
+    WalkSpeed = 16,
+    JumpPower = 50,
+    FOV = 70,
+    SpeedEnabled = false,
+    JumpEnabled = false,
+    SprintBoost = false,
+    SprintMultiplier = 1.45,
+    DashEnabled = true,
+    DashKey = Enum.KeyCode.Q,
+    DashDistance = 28,
+    DashCooldown = 1.2,
+    DashOnCooldown = false,
+    GhostTrail = false,
+    Fullbright = false,
+    PurpleAtmosphere = false,
+    UIOpacity = 0.06,
+    PlayerNote = "หลบหลีก • พร้อมใช้งาน",
+    Destroyed = false,
+}
+
+local OriginalLighting = {
+    Brightness = Lighting.Brightness,
+    ClockTime = Lighting.ClockTime,
+    FogEnd = Lighting.FogEnd,
+    GlobalShadows = Lighting.GlobalShadows,
+    Ambient = Lighting.Ambient,
+    OutdoorAmbient = Lighting.OutdoorAmbient,
+}
+
+--============================================================
+-- ธีมสี (ดำม่วง - Dark Purple Palette)
+--============================================================
+local Theme = {
+    BgDark       = Color3.fromRGB(13, 10, 19),     -- ดำอมม่วงลึก (พื้นหลังหลัก)
+    BgSurface    = Color3.fromRGB(22, 16, 33),     -- พื้นหลังการ์ด / แถบข้าง
+    BgElevated   = Color3.fromRGB(32, 24, 47),     -- พื้นหลังปุ่ม / ช่องข้อความ
+    BgHover      = Color3.fromRGB(45, 33, 66),     -- สีเมื่อวางเมาส์
+    Accent       = Color3.fromRGB(152, 74, 255),   -- ม่วงหลัก (Electric Purple)
+    AccentBright = Color3.fromRGB(194, 140, 255),  -- ม่วงสว่าง (Highlight / Glow)
+    AccentDark   = Color3.fromRGB(92, 42, 165),    -- ม่วงเข้ม (Gradient)
+    Border       = Color3.fromRGB(72, 48, 112),    -- เส้นขอบ
+    TextPrimary  = Color3.fromRGB(244, 239, 255),  -- ข้อความหลัก
+    TextMuted    = Color3.fromRGB(165, 148, 196),  -- ข้อความรอง
+    Success      = Color3.fromRGB(110, 231, 183),  -- สีแจ้งเตือนสำเร็จ
+    Warning      = Color3.fromRGB(251, 191, 36),   -- สีแจ้งเตือน
+}
+
+-- Helper Functions สำหรับสร้าง UI สะอาดและเร็ว
+local function Tween(obj, duration, props, style, dir)
+    if not obj or not obj.Parent then return nil end
+    local info = TweenInfo.new(
+        duration or 0.18,
+        style or Enum.EasingStyle.Quad,
+        dir or Enum.EasingDirection.Out
+    )
+    local tw = TweenService:Create(obj, info, props)
+    tw:Play()
+    return tw
+end
+
+local function Create(className, props, children)
+    local inst = Instance.new(className)
+    if props then
+        for k, v in pairs(props) do
+            inst[k] = v
+        end
+    end
+    if children then
+        for _, child in ipairs(children) do
+            child.Parent = inst
+        end
+    end
+    return inst
+end
+
+local function AddCorner(parent, radius)
+    return Create("UICorner", {
+        CornerRadius = typeof(radius) == "UDim" and radius or UDim.new(0, radius or 8),
+        Parent = parent,
+    })
+end
+
+local function AddStroke(parent, color, thickness, transparency)
+    return Create("UIStroke", {
+        Color = color or Theme.Border,
+        Thickness = thickness or 1,
+        Transparency = transparency or 0,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        Parent = parent,
+    })
+end
+
+local function GetCharacterParts()
+    local char = LocalPlayer.Character
+    if not char then return nil, nil end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    return hum, hrp
+end
+
+--============================================================
+-- สร้าง ScreenGui หลัก
+--============================================================
+local ScreenGui = Create("ScreenGui", {
+    Name = GUI_NAME,
+    ResetOnSpawn = false,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    IgnoreGuiInset = false,
+    Parent = GuiParent,
+})
+
+-- ตัวช่วยลาก UI (รองรับทั้ง PC และมือถือ + แยก Drag กับ Click)
+local function MakeDraggable(handle, target, onClick, clampToViewport)
+    local dragging = false
+    local moved = false
+    local dragInput = nil
+    local dragStart = Vector2.zero
+    local startPos = UDim2.new()
+
+    TrackConnection(handle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            moved = false
+            dragStart = Vector2.new(input.Position.X, input.Position.Y)
+            startPos = target.Position
+
+            local endedConn
+            endedConn = input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                    if endedConn then
+                        endedConn:Disconnect()
+                    end
+                    if not moved and onClick then
+                        onClick()
+                    end
+                end
+            end)
+        end
+    end))
+
+    TrackConnection(handle.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement
+            or input.UserInputType == Enum.UserInputType.Touch then
+            dragInput = input
+        end
+    end))
+
+    TrackConnection(UserInputService.InputChanged:Connect(function(input)
+        if dragging and input == dragInput then
+            local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStart
+            if delta.Magnitude > 5 then
+                moved = true
+            end
+            local newX = startPos.X.Offset + delta.X
+            local newY = startPos.Y.Offset + delta.Y
+
+            if clampToViewport and Camera then
+                local vp = Camera.ViewportSize
+                local sz = target.AbsoluteSize
+                newX = math.clamp(newX, 4, math.max(4, vp.X - sz.X - 4))
+                newY = math.clamp(newY, 4, math.max(4, vp.Y - sz.Y - 4))
+            end
+
+            target.Position = UDim2.new(startPos.X.Scale, newX, startPos.Y.Scale, newY)
+        end
+    end))
+end
+
+--============================================================
+-- ระบบแจ้งเตือน (Toast Notification มุมซ้ายล่าง)
+--============================================================
+local NotifyContainer = Create("Frame", {
+    Name = "NotifyContainer",
+    Size = UDim2.new(0, 250, 0, 180),
+    Position = UDim2.new(0, 16, 1, -196),
+    BackgroundTransparency = 1,
+    Parent = ScreenGui,
+}, {
+    Create("UIListLayout", {
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        VerticalAlignment = Enum.VerticalAlignment.Bottom,
+        Padding = UDim.new(0, 6),
+    })
+})
+
+local function Notify(title, message, duration)
+    if State.Destroyed then return end
+    duration = duration or 2.6
+
+    local toast = Create("Frame", {
+        Size = UDim2.new(1, 0, 0, 52),
+        BackgroundColor3 = Theme.BgSurface,
+        BackgroundTransparency = 0.08,
+        ClipsDescendants = true,
+        Parent = NotifyContainer,
+    })
+    AddCorner(toast, 10)
+    AddStroke(toast, Theme.Accent, 1.2, 0.25)
+
+    local bar = Create("Frame", {
+        Size = UDim2.new(0, 3, 1, -12),
+        Position = UDim2.new(0, 6, 0, 6),
+        BackgroundColor3 = Theme.AccentBright,
+        BorderSizePixel = 0,
+        Parent = toast,
+    })
+    AddCorner(bar, 2)
+
+    Create("TextLabel", {
+        Size = UDim2.new(1, -22, 0, 20),
+        Position = UDim2.new(0, 16, 0, 6),
+        BackgroundTransparency = 1,
+        Text = title,
+        Font = Enum.Font.GothamBold,
+        TextSize = 12,
+        TextColor3 = Theme.AccentBright,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Parent = toast,
+    })
+
+    Create("TextLabel", {
+        Size = UDim2.new(1, -22, 0, 20),
+        Position = UDim2.new(0, 16, 0, 24),
+        BackgroundTransparency = 1,
+        Text = message,
+        Font = Enum.Font.Gotham,
+        TextSize = 11,
+        TextColor3 = Theme.TextPrimary,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        Parent = toast,
+    })
+
+    toast.Position = UDim2.new(0, -20, 0, 0)
+    Tween(toast, 0.22, { BackgroundTransparency = 0.06 })
+
+    task.delay(duration, function()
+        if toast and toast.Parent then
+            local tw = Tween(toast, 0.2, { BackgroundTransparency = 1 })
+            if tw then
+                tw.Completed:Wait()
+            end
+            if toast then
+                toast:Destroy()
+            end
+        end
+    end)
+end
+
+--============================================================
+-- วงกลมลายน้ำที่ลากได้ (Draggable Circular Watermark)
+--============================================================
+local Watermark = Create("TextButton", {
+    Name = "WatermarkButton",
+    Size = UDim2.new(0, 56, 0, 56),
+    Position = UDim2.new(0, 16, 0, 16), -- ด้านซ้ายบนเล็กน้อย
+    BackgroundColor3 = Theme.BgDark,
+    AutoButtonColor = false,
+    Text = "",
+    ZIndex = 10,
+    Parent = ScreenGui,
+})
+AddCorner(Watermark, UDim.new(1, 0))
+
+local WatermarkStroke = AddStroke(Watermark, Theme.AccentBright, 2.2, 0)
+local WatermarkGradient = Create("UIGradient", {
+    Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Theme.AccentBright),
+        ColorSequenceKeypoint.new(0.5, Theme.Accent),
+        ColorSequenceKeypoint.new(1, Theme.AccentDark),
+    }),
+    Parent = WatermarkStroke,
+})
+
+local InnerRing = Create("Frame", {
+    Size = UDim2.new(1, -8, 1, -8),
+    Position = UDim2.new(0, 4, 0, 4),
+    BackgroundColor3 = Theme.BgSurface,
+    BorderSizePixel = 0,
+    ZIndex = 11,
+    Parent = Watermark,
+})
+AddCorner(InnerRing, UDim.new(1, 0))
+AddStroke(InnerRing, Theme.Border, 1, 0.35)
+
+local WatermarkTitle = Create("TextLabel", {
+    Size = UDim2.new(1, 0, 0, 20),
+    Position = UDim2.new(0, 0, 0.5, -13),
+    BackgroundTransparency = 1,
+    Text = "หลบ",
+    Font = Enum.Font.GothamBlack,
+    TextSize = 14,
+    TextColor3 = Theme.AccentBright,
+    ZIndex = 12,
+    Parent = InnerRing,
+})
+
+local WatermarkSub = Create("TextLabel", {
+    Size = UDim2.new(1, 0, 0, 14),
+    Position = UDim2.new(0, 0, 0.5, 4),
+    BackgroundTransparency = 1,
+    Text = "หลีก",
+    Font = Enum.Font.GothamMedium,
+    TextSize = 9,
+    TextColor3 = Theme.TextMuted,
+    ZIndex = 12,
+    Parent = InnerRing,
+})
+
+-- เอฟเฟกต์หมุนขอบไล่เฉดสีม่วงของวงกลมลายน้ำ
+local rotAngle = 0
+TrackConnection(RunService.RenderStepped:Connect(function(dt)
+    if State.Destroyed or not WatermarkGradient.Parent then return end
+    rotAngle = (rotAngle + dt * 55) % 360
+    WatermarkGradient.Rotation = rotAngle
+end))
+
+--============================================================
+-- หน้าต่างหลัก (Main GUI Frame - วางซ้ายบนเล็กน้อย)
+--============================================================
+local MAIN_SIZE = UDim2.new(0, 490, 0, 330)
+local MAIN_DEFAULT_POS = UDim2.new(0, 82, 0, 16)
+
+local MainFrame = Create("Frame", {
+    Name = "MainFrame",
+    Size = MAIN_SIZE,
+    Position = MAIN_DEFAULT_POS,
+    BackgroundColor3 = Theme.BgDark,
+    BackgroundTransparency = State.UIOpacity,
+    ClipsDescendants = true,
+    ZIndex = 2,
+    Parent = ScreenGui,
+})
+AddCorner(MainFrame, 12)
+AddStroke(MainFrame, Theme.Border, 1.4, 0.1)
+
+local MainScale = Create("UIScale", {
+    Scale = 1,
+    Parent = MainFrame,
+})
+
+-- แถบหัวด้านบน (Top Header Bar - ลากย้ายหน้าต่างได้)
+local Header = Create("Frame", {
+    Name = "Header",
+    Size = UDim2.new(1, 0, 0, 46),
+    BackgroundColor3 = Theme.BgSurface,
+    BackgroundTransparency = 0.05,
+    BorderSizePixel = 0,
+    ZIndex = 3,
+    Parent = MainFrame,
+})
+AddCorner(Header, 12)
+
+-- ปิดมุมโค้งด้านล่างของ Header ให้เชื่อมกับตัวหน้าต่าง
+Create("Frame", {
+    Size = UDim2.new(1, 0, 0, 12),
+    Position = UDim2.new(0, 0, 1, -12),
+    BackgroundColor3 = Theme.BgSurface,
+    BackgroundTransparency = 0.05,
+    BorderSizePixel = 0,
+    ZIndex = 3,
+    Parent = Header,
+})
+
+-- เส้นม่วงเรืองแสงใต้ Header
+local HeaderLine = Create("Frame", {
+    Size = UDim2.new(1, 0, 0, 2),
+    Position = UDim2.new(0, 0, 1, -2),
+    BorderSizePixel = 0,
+    BackgroundColor3 = Theme.Accent,
+    ZIndex = 4,
+    Parent = Header,
+})
+Create("UIGradient", {
+    Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Theme.AccentDark),
+        ColorSequenceKeypoint.new(0.5, Theme.AccentBright),
+        ColorSequenceKeypoint.new(1, Theme.AccentDark),
+    }),
+    Parent = HeaderLine,
+})
+
+-- ไอคอนวงกลมเล็กใน Header
+local HeaderDot = Create("Frame", {
+    Size = UDim2.new(0, 10, 0, 10),
+    Position = UDim2.new(0, 16, 0.5, -5),
+    BackgroundColor3 = Theme.AccentBright,
+    BorderSizePixel = 0,
+    ZIndex = 4,
+    Parent = Header,
+})
+AddCorner(HeaderDot, UDim.new(1, 0))
+
+-- ชื่อแมพ "หลบหลีก"
+Create("TextLabel", {
+    Name = "TitleLabel",
+    Size = UDim2.new(0, 200, 0, 20),
+    Position = UDim2.new(0, 34, 0, 6),
+    BackgroundTransparency = 1,
+    Text = "หลบหลีก",
+    Font = Enum.Font.GothamBlack,
+    TextSize = 15,
+    TextColor3 = Theme.TextPrimary,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    ZIndex = 4,
+    Parent = Header,
+})
+
+local StatusTextLabel = Create("TextLabel", {
+    Name = "StatusTextLabel",
+    Size = UDim2.new(0, 290, 0, 14),
+    Position = UDim2.new(0, 34, 0, 26),
+    BackgroundTransparency = 1,
+    Text = State.PlayerNote,
+    Font = Enum.Font.Gotham,
+    TextSize = 10,
+    TextColor3 = Theme.TextMuted,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextTruncate = Enum.TextTruncate.AtEnd,
+    ZIndex = 4,
+    Parent = Header,
+})
+
+-- ปุ่มย่อ (Minimize)
+local MinBtn = Create("TextButton", {
+    Name = "MinBtn",
+    Size = UDim2.new(0, 28, 0, 28),
+    Position = UDim2.new(1, -68, 0.5, -14),
+    BackgroundColor3 = Theme.BgElevated,
+    Text = "–",
+    Font = Enum.Font.GothamBold,
+    TextSize = 16,
+    TextColor3 = Theme.TextPrimary,
+    AutoButtonColor = false,
+    ZIndex = 5,
+    Parent = Header,
+})
+AddCorner(MinBtn, 7)
+AddStroke(MinBtn, Theme.Border, 1, 0.3)
+
+-- ปุ่มปิด (Close/Destroy)
+local CloseBtn = Create("TextButton", {
+    Name = "CloseBtn",
+    Size = UDim2.new(0, 28, 0, 28),
+    Position = UDim2.new(1, -35, 0.5, -14),
+    BackgroundColor3 = Theme.BgElevated,
+    Text = "×",
+    Font = Enum.Font.GothamBold,
+    TextSize = 16,
+    TextColor3 = Theme.TextPrimary,
+    AutoButtonColor = false,
+    ZIndex = 5,
+    Parent = Header,
+})
+AddCorner(CloseBtn, 7)
+AddStroke(CloseBtn, Theme.Border, 1, 0.3)
+
+-- Hover Effects สำหรับปุ่มหัวหน้าต่าง
+local function AttachHover(btn, normalBg, hoverBg)
+    TrackConnection(btn.MouseEnter:Connect(function()
+        Tween(btn, 0.14, { BackgroundColor3 = hoverBg })
+    end))
+    TrackConnection(btn.MouseLeave:Connect(function()
+        Tween(btn, 0.14, { BackgroundColor3 = normalBg })
+    end))
+end
+AttachHover(MinBtn, Theme.BgElevated, Theme.BgHover)
+AttachHover(CloseBtn, Theme.BgElevated, Color3.fromRGB(165, 42, 78))
+
+-- ฟังก์ชันสลับเปิด/ปิดหน้าต่างหลัก
+local function SetWindowOpen(isOpen)
+    State.WindowOpen = isOpen
+    if isOpen then
+        MainFrame.Visible = true
+        MainScale.Scale = 0.92
+        Tween(MainScale, 0.2, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+    else
+        local tw = Tween(MainScale, 0.14, { Scale = 0.92 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+        if tw then
+            tw.Completed:Connect(function()
+                if not State.WindowOpen and MainFrame then
+                    MainFrame.Visible = false
+                end
+            end)
+        else
+            MainFrame.Visible = false
+        end
+    end
+end
+
+-- ลากวงกลมลายน้ำได้ + คลิกเปิด/ปิดหน้าต่าง
+MakeDraggable(Watermark, Watermark, function()
+    SetWindowOpen(not State.WindowOpen)
+end, true)
+
+-- ลากหน้าต่างหลักผ่าน Header ได้
+MakeDraggable(Header, MainFrame, nil, true)
+
+TrackConnection(MinBtn.MouseButton1Click:Connect(function()
+    SetWindowOpen(false)
+    Notify("หลบหลีก", "ย่อหน้าต่างแล้ว (แตะวงกลมลายน้ำเพื่อเปิด)")
+end))
+
+--============================================================
+-- พื้นที่ Sidebar (แท็บด้านซ้าย) & Content (เนื้อหาด้านขวา)
+--============================================================
+local Sidebar = Create("Frame", {
+    Name = "Sidebar",
+    Size = UDim2.new(0, 128, 1, -56),
+    Position = UDim2.new(0, 8, 0, 52),
+    BackgroundColor3 = Theme.BgSurface,
+    BackgroundTransparency = 0.15,
+    ZIndex = 3,
+    Parent = MainFrame,
+})
+AddCorner(Sidebar, 9)
+AddStroke(Sidebar, Theme.Border, 1, 0.35)
+
+local TabListLayout = Create("UIListLayout", {
+    SortOrder = Enum.SortOrder.LayoutOrder,
+    Padding = UDim.new(0, 6),
+    Parent = Sidebar,
+})
+Create("UIPadding", {
+    PaddingTop = UDim.new(0, 8),
+    PaddingBottom = UDim.new(0, 8),
+    PaddingLeft = UDim.new(0, 7),
+    PaddingRight = UDim.new(0, 7),
+    Parent = Sidebar,
+})
+
+local ContentArea = Create("Frame", {
+    Name = "ContentArea",
+    Size = UDim2.new(1, -152, 1, -56),
+    Position = UDim2.new(0, 144, 0, 52),
+    BackgroundColor3 = Theme.BgSurface,
+    BackgroundTransparency = 0.25,
+    ClipsDescendants = true,
+    ZIndex = 3,
+    Parent = MainFrame,
+})
+AddCorner(ContentArea, 9)
+AddStroke(ContentArea, Theme.Border, 1, 0.35)
+
+--============================================================
+-- UI Library (Tab, Section, Toggle, Slider, TextBox, Button)
+--============================================================
+local Tabs = {}
+local ActiveTabName = nil
+
+local function SelectTab(tabName)
+    ActiveTabName = tabName
+    for name, info in pairs(Tabs) do
+        local isActive = (name == tabName)
+        info.Page.Visible = isActive
+        Tween(info.Button, 0.18, {
+            BackgroundColor3 = isActive and Theme.BgHover or Theme.BgElevated,
+            TextColor3 = isActive and Theme.TextPrimary or Theme.TextMuted,
+        })
+        Tween(info.Indicator, 0.18, {
+            Size = isActive and UDim2.new(0, 3, 0, 20) or UDim2.new(0, 3, 0, 0),
+            BackgroundTransparency = isActive and 0 or 1,
+        })
+        Tween(info.Stroke, 0.18, {
+            Color = isActive and Theme.Accent or Theme.Border,
+            Transparency = isActive and 0.15 or 0.55,
+        })
+    end
+end
+
+local function CreateTab(name, iconText)
+    local btn = Create("TextButton", {
+        Name = "Tab_" .. name,
+        Size = UDim2.new(1, 0, 0, 34),
+        BackgroundColor3 = Theme.BgElevated,
+        Text = (iconText and (iconText .. "  ") or "") .. name,
+        Font = Enum.Font.GothamSemibold,
+        TextSize = 12,
+        TextColor3 = Theme.TextMuted,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        AutoButtonColor = false,
+        ZIndex = 4,
+        Parent = Sidebar,
+    })
+    AddCorner(btn, 7)
+    Create("UIPadding", {
+        PaddingLeft = UDim.new(0, 12),
+        Parent = btn,
+    })
+    local stroke = AddStroke(btn, Theme.Border, 1, 0.55)
+
+    local indicator = Create("Frame", {
+        Size = UDim2.new(0, 3, 0, 0),
+        Position = UDim2.new(0, -8, 0.5, 0),
+        AnchorPoint = Vector2.new(0, 0.5),
+        BackgroundColor3 = Theme.AccentBright,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ZIndex = 5,
+        Parent = btn,
+    })
+    AddCorner(indicator, 2)
+
+    local page = Create("ScrollingFrame", {
+        Name = "Page_" .. name,
+        Size = UDim2.new(1, 0, 1, 0),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 3,
+        ScrollBarImageColor3 = Theme.Accent,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        Visible = false,
+        ZIndex = 4,
+        Parent = ContentArea,
+    })
+
+    Create("UIListLayout", {
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 7),
+        Parent = page,
+    })
+    Create("UIPadding", {
+        PaddingTop = UDim.new(0, 9),
+        PaddingBottom = UDim.new(0, 10),
+        PaddingLeft = UDim.new(0, 9),
+        PaddingRight = UDim.new(0, 10),
+        Parent = page,
+    })
+
+    TrackConnection(btn.MouseEnter:Connect(function()
+        if ActiveTabName ~= name then
+            Tween(btn, 0.14, { BackgroundColor3 = Theme.BgHover })
+        end
+    end))
+    TrackConnection(btn.MouseLeave:Connect(function()
+        if ActiveTabName ~= name then
+            Tween(btn, 0.14, { BackgroundColor3 = Theme.BgElevated })
+        end
+    end))
+    TrackConnection(btn.MouseButton1Click:Connect(function()
+        SelectTab(name)
+    end))
+
+    Tabs[name] = {
+        Button = btn,
+        Indicator = indicator,
+        Stroke = stroke,
+        Page = page,
+    }
+
+    local Api = {}
+
+    function Api:AddSection(title)
+        local lbl = Create("TextLabel", {
+            Size = UDim2.new(1, 0, 0, 18),
+            BackgroundTransparency = 1,
+            Text = string.upper(title),
+            Font = Enum.Font.GothamBold,
+            TextSize = 10,
+            TextColor3 = Theme.AccentBright,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            ZIndex = 5,
+            Parent = page,
+        })
+        return lbl
+    end
+
+    function Api:AddToggle(title, desc, defaultValue, callback)
+        local value = (defaultValue == true)
+
+        local row = Create("TextButton", {
+            Size = UDim2.new(1, 0, 0, desc and 46 or 36),
+            BackgroundColor3 = Theme.BgElevated,
+            AutoButtonColor = false,
+            Text = "",
+            ZIndex = 5,
+            Parent = page,
+        })
+        AddCorner(row, 8)
+        local rowStroke = AddStroke(row, Theme.Border, 1, 0.4)
+
+        Create("TextLabel", {
+            Size = UDim2.new(1, -64, 0, 18),
+            Position = UDim2.new(0, 11, 0, desc and 6 or 9),
+            BackgroundTransparency = 1,
+            Text = title,
+            Font = Enum.Font.GothamSemibold,
+            TextSize = 12,
+            TextColor3 = Theme.TextPrimary,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            ZIndex = 6,
+            Parent = row,
+        })
+
+        if desc then
+            Create("TextLabel", {
+                Size = UDim2.new(1, -64, 0, 16),
+                Position = UDim2.new(0, 11, 0, 24),
+                BackgroundTransparency = 1,
+                Text = desc,
+                Font = Enum.Font.Gotham,
+                TextSize = 10,
+                TextColor3 = Theme.TextMuted,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                TextTruncate = Enum.TextTruncate.AtEnd,
+                ZIndex = 6,
+                Parent = row,
+            })
+        end
+
+        local switch = Create("Frame", {
+            Size = UDim2.new(0, 40, 0, 20),
+            Position = UDim2.new(1, -50, 0.5, -10),
+            BackgroundColor3 = value and Theme.Accent or Color3.fromRGB(48, 38, 66),
+            BorderSizePixel = 0,
+            ZIndex = 6,
+            Parent = row,
+        })
+        AddCorner(switch, UDim.new(1, 0))
+        AddStroke(switch, value and Theme.AccentBright or Theme.Border, 1, 0.3)
+
+        local knob = Create("Frame", {
+            Size = UDim2.new(0, 14, 0, 14),
+            Position = value and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7),
+            BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+            BorderSizePixel = 0,
+            ZIndex = 7,
+            Parent = switch,
+        })
+        AddCorner(knob, UDim.new(1, 0))
+
+        local function RenderToggle(newState, fireCallback)
+            value = (newState == true)
+            Tween(switch, 0.16, {
+                BackgroundColor3 = value and Theme.Accent or Color3.fromRGB(48, 38, 66),
+            })
+            Tween(knob, 0.16, {
+                Position = value and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7),
+            })
+            Tween(rowStroke, 0.16, {
+                Color = value and Theme.Accent or Theme.Border,
+                Transparency = value and 0.2 or 0.4,
+            })
+            if fireCallback and callback then
+                task.spawn(callback, value)
+            end
+        end
+
+        TrackConnection(row.MouseButton1Click:Connect(function()
+            RenderToggle(not value, true)
+        end))
+        TrackConnection(row.MouseEnter:Connect(function()
+            Tween(row, 0.12, { BackgroundColor3 = Theme.BgHover })
+        end))
+        TrackConnection(row.MouseLeave:Connect(function()
+            Tween(row, 0.12, { BackgroundColor3 = Theme.BgElevated })
+        end))
+
+        return {
+            Set = function(_, newVal, fire)
+                RenderToggle(newVal, fire == true)
+            end,
+            Get = function()
+                return value
+            end,
+        }
+    end
+
+    function Api:AddSlider(title, minVal, maxVal, defaultVal, step, suffix, callback)
+        step = step or 1
+        suffix = suffix or ""
+        local currentVal = math.clamp(defaultVal or minVal, minVal, maxVal)
+
+        local container = Create("Frame", {
+            Size = UDim2.new(1, 0, 0, 52),
+            BackgroundColor3 = Theme.BgElevated,
+            ZIndex = 5,
+            Parent = page,
+        })
+        AddCorner(container, 8)
+        AddStroke(container, Theme.Border, 1, 0.4)
+
+        Create("TextLabel", {
+            Size = UDim2.new(0.68, 0, 0, 18),
+            Position = UDim2.new(0, 11, 0, 6),
+            BackgroundTransparency = 1,
+            Text = title,
+            Font = Enum.Font.GothamSemibold,
+            TextSize = 12,
+            TextColor3 = Theme.TextPrimary,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            ZIndex = 6,
+            Parent = container,
+        })
+
+        local valueBadge = Create("TextLabel", {
+            Size = UDim2.new(0.28, -11, 0, 18),
+            Position = UDim2.new(0.72, 0, 0, 6),
+            BackgroundTransparency = 1,
+            Text = tostring(currentVal) .. suffix,
+            Font = Enum.Font.GothamBold,
+            TextSize = 12,
+            TextColor3 = Theme.AccentBright,
+            TextXAlignment = Enum.TextXAlignment.Right,
+            ZIndex = 6,
+            Parent = container,
+        })
+
+        local trackHit = Create("TextButton", {
+            Size = UDim2.new(1, -22, 0, 18),
+            Position = UDim2.new(0, 11, 0, 27),
+            BackgroundTransparency = 1,
+            Text = "",
+            AutoButtonColor = false,
+            ZIndex = 7,
+            Parent = container,
+        })
+
+        local track = Create("Frame", {
+            Size = UDim2.new(1, 0, 0, 6),
+            Position = UDim2.new(0, 0, 0.5, -3),
+            BackgroundColor3 = Color3.fromRGB(48, 38, 66),
+            BorderSizePixel = 0,
+            ZIndex = 6,
+            Parent = trackHit,
+        })
+        AddCorner(track, UDim.new(1, 0))
+
+        local fill = Create("Frame", {
+            Size = UDim2.new(0, 0, 1, 0),
+            BackgroundColor3 = Theme.Accent,
+            BorderSizePixel = 0,
+            ZIndex = 7,
+            Parent = track,
+        })
+        AddCorner(fill, UDim.new(1, 0))
+        Create("UIGradient", {
+            Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, Theme.AccentDark),
+                ColorSequenceKeypoint.new(1, Theme.AccentBright),
+            }),
+            Parent = fill,
+        })
+
+        local knob = Create("Frame", {
+            Size = UDim2.new(0, 14, 0, 14),
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.new(0, 0, 0.5, 0),
+            BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+            BorderSizePixel = 0,
+            ZIndex = 8,
+            Parent = track,
+        })
+        AddCorner(knob, UDim.new(1, 0))
+        AddStroke(knob, Theme.Accent, 2, 0)
+
+        local function FormatNumber(n)
+            if step < 1 then
+                return string.format("%.2f", n):gsub("0+$", ""):gsub("%.$", "")
+            end
+            return tostring(math.floor(n + 0.5))
+        end
+
+        local function ApplyValue(val, fireCallback)
+            val = math.clamp(val, minVal, maxVal)
+            local snapped = math.floor((val - minVal) / step + 0.5) * step + minVal
+            snapped = math.clamp(snapped, minVal, maxVal)
+            currentVal = snapped
+            local alpha = (maxVal > minVal) and ((currentVal - minVal) / (maxVal - minVal)) or 0
+            fill.Size = UDim2.new(alpha, 0, 1, 0)
+            knob.Position = UDim2.new(alpha, 0, 0.5, 0)
+            valueBadge.Text = FormatNumber(currentVal) .. suffix
+            if fireCallback and callback then
+                task.spawn(callback, currentVal)
+            end
+        end
+
+        local sliding = false
+        local function UpdateFromInputX(inputX)
+            local absPos = track.AbsolutePosition.X
+            local absSize = track.AbsoluteSize.X
+            if absSize <= 0 then return end
+            local alpha = math.clamp((inputX - absPos) / absSize, 0, 1)
+            local newVal = minVal + (maxVal - minVal) * alpha
+            ApplyValue(newVal, true)
+        end
+
+        TrackConnection(trackHit.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1
+                or input.UserInputType == Enum.UserInputType.Touch then
+                sliding = true
+                UpdateFromInputX(input.Position.X)
+                Tween(knob, 0.1, { Size = UDim2.new(0, 17, 0, 17) })
+
+                local endedConn
+                endedConn = input.Changed:Connect(function()
+                    if input.UserInputState == Enum.UserInputState.End then
+                        sliding = false
+                        Tween(knob, 0.12, { Size = UDim2.new(0, 14, 0, 14) })
+                        if endedConn then
+                            endedConn:Disconnect()
+                        end
+                    end
+                end)
+            end
+        end))
+
+        TrackConnection(UserInputService.InputChanged:Connect(function(input)
+            if sliding and (input.UserInputType == Enum.UserInputType.MouseMovement
+                or input.UserInputType == Enum.UserInputType.Touch) then
+                UpdateFromInputX(input.Position.X)
+            end
+        end))
+
+        ApplyValue(currentVal, false)
+
+        return {
+            Set = function(_, newVal, fire)
+                ApplyValue(newVal, fire == true)
+            end,
+            Get = function()
+                return currentVal
+            end,
+        }
+    end
+
+    function Api:AddTextBox(title, placeholder, defaultText, callback, liveUpdate)
+        local container = Create("Frame", {
+            Size = UDim2.new(1, 0, 0, 56),
+            BackgroundColor3 = Theme.BgElevated,
+            ZIndex = 5,
+            Parent = page,
+        })
+        AddCorner(container, 8)
+        AddStroke(container, Theme.Border, 1, 0.4)
+
+        Create("TextLabel", {
+            Size = UDim2.new(1, -22, 0, 18),
+            Position = UDim2.new(0, 11, 0, 5),
+            BackgroundTransparency = 1,
+            Text = title,
+            Font = Enum.Font.GothamSemibold,
+            TextSize = 11,
+            TextColor3 = Theme.TextPrimary,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            ZIndex = 6,
+            Parent = container,
+        })
+
+        local box = Create("TextBox", {
+            Size = UDim2.new(1, -22, 0, 24),
+            Position = UDim2.new(0, 11, 0, 25),
+            BackgroundColor3 = Theme.BgDark,
+            Text = defaultText or "",
+            PlaceholderText = placeholder or "พิมพ์ข้อความที่นี่...",
+            PlaceholderColor3 = Color3.fromRGB(112, 98, 138),
+            TextColor3 = Theme.TextPrimary,
+            Font = Enum.Font.Gotham,
+            TextSize = 11,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            ClearTextOnFocus = false,
+            ZIndex = 6,
+            Parent = container,
+        })
+        AddCorner(box, 6)
+        Create("UIPadding", {
+            PaddingLeft = UDim.new(0, 8),
+            PaddingRight = UDim.new(0, 8),
+            Parent = box,
+        })
+        local boxStroke = AddStroke(box, Theme.Border, 1, 0.3)
+
+        TrackConnection(box.Focused:Connect(function()
+            Tween(boxStroke, 0.14, { Color = Theme.AccentBright, Transparency = 0 })
+        end))
+        TrackConnection(box.FocusLost:Connect(function(enterPressed)
+            Tween(boxStroke, 0.16, { Color = Theme.Border, Transparency = 0.3 })
+            if callback then
+                task.spawn(callback, box.Text, enterPressed)
+            end
+        end))
+
+        if liveUpdate then
+            TrackConnection(box:GetPropertyChangedSignal("Text"):Connect(function()
+                if callback then
+                    task.spawn(callback, box.Text, false)
+                end
+            end))
+        end
+
+        return {
+            Set = function(_, newText)
+                box.Text = tostring(newText or "")
+            end,
+            Get = function()
+                return box.Text
+            end,
+        }
+    end
+
+    function Api:AddButton(title, callback)
+        local btn = Create("TextButton", {
+            Size = UDim2.new(1, 0, 0, 32),
+            BackgroundColor3 = Theme.AccentDark,
+            Text = title,
+            Font = Enum.Font.GothamBold,
+            TextSize = 12,
+            TextColor3 = Theme.TextPrimary,
+            AutoButtonColor = false,
+            ZIndex = 5,
+            Parent = page,
+        })
+        AddCorner(btn, 8)
+        AddStroke(btn, Theme.Accent, 1, 0.25)
+
+        AttachHover(btn, Theme.AccentDark, Theme.Accent)
+        TrackConnection(btn.MouseButton1Click:Connect(function()
+            Tween(btn, 0.08, { Size = UDim2.new(0.98, 0, 0, 30) })
+            task.delay(0.08, function()
+                if btn and btn.Parent then
+                    Tween(btn, 0.1, { Size = UDim2.new(1, 0, 0, 32) })
+                end
+            end)
+            if callback then
+                task.spawn(callback)
+            end
+        end))
+        return btn
+    end
+
+    return Api
+end
+
+--============================================================
+-- ฟังก์ชันการทำงานจริงในเกม (Movement / Dodge / Visuals)
+--============================================================
+local function ApplyCharacterStats()
+    local hum = GetCharacterParts()
+    if not hum then return end
+
+    if State.SpeedEnabled then
+        local mult = (State.SprintBoost and UserInputService:IsKeyDown(Enum.KeyCode.LeftShift))
+            and State.SprintMultiplier or 1
+        hum.WalkSpeed = State.WalkSpeed * mult
+    else
+        hum.WalkSpeed = 16
+    end
+
+    if State.JumpEnabled then
+        if hum.UseJumpPower then
+            hum.JumpPower = State.JumpPower
+        else
+            -- แปลง JumpPower -> JumpHeight อัตโนมัติสำหรับแมพสมัยใหม่
+            hum.JumpHeight = math.max(4, (State.JumpPower / 50) * 7.2)
+        end
+    else
+        if hum.UseJumpPower then
+            hum.JumpPower = 50
+        else
+            hum.JumpHeight = 7.2
+        end
+    end
+end
+
+local function ApplyCameraFOV()
+    if Camera then
+        Camera.FieldOfView = State.FOV
+    end
+end
+
+local function ApplyLightingSettings()
+    if State.Fullbright then
+        Lighting.Brightness = 2.4
+        Lighting.ClockTime = 14
+        Lighting.FogEnd = 100000
+        Lighting.GlobalShadows = false
+        Lighting.Ambient = Color3.fromRGB(185, 175, 205)
+        Lighting.OutdoorAmbient = Color3.fromRGB(185, 175, 205)
+    elseif State.PurpleAtmosphere then
+        Lighting.Brightness = 1.6
+        Lighting.ClockTime = 20.5
+        Lighting.FogEnd = 450
+        Lighting.GlobalShadows = true
+        Lighting.Ambient = Color3.fromRGB(72, 42, 118)
+        Lighting.OutdoorAmbient = Color3.fromRGB(95, 58, 150)
+    else
+        Lighting.Brightness = OriginalLighting.Brightness
+        Lighting.ClockTime = OriginalLighting.ClockTime
+        Lighting.FogEnd = OriginalLighting.FogEnd
+        Lighting.GlobalShadows = OriginalLighting.GlobalShadows
+        Lighting.Ambient = OriginalLighting.Ambient
+        Lighting.OutdoorAmbient = OriginalLighting.OutdoorAmbient
+    end
+end
+
+-- เอฟเฟกต์เงาตามตัว (Ghost Trail) ตอนหลบหลีก
+local function SpawnGhostAfterimage()
+    local char = LocalPlayer.Character
+    if not char then return end
+    for _, part in ipairs(char:GetChildren()) do
+        if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+            local ghost = Instance.new("Part")
+            ghost.Size = part.Size
+            ghost.CFrame = part.CFrame
+            ghost.Anchored = true
+            ghost.CanCollide = false
+            ghost.Material = Enum.Material.Neon
+            ghost.Color = Theme.AccentBright
+            ghost.Transparency = 0.55
+            ghost.Parent = workspace
+            Tween(ghost, 0.35, { Transparency = 1 })
+            task.delay(0.36, function()
+                if ghost then ghost:Destroy() end
+            end)
+        end
+    end
+end
+
+-- ฟังก์ชันแดชหลบหลีก (Directional Dodge Dash)
+local function PerformDodgeDash()
+    if not State.DashEnabled or State.DashOnCooldown then return end
+    local hum, hrp = GetCharacterParts()
+    if not hum or not hrp then return end
+
+    State.DashOnCooldown = true
+    local moveDir = hum.MoveDirection
+    if moveDir.Magnitude < 0.05 then
+        moveDir = hrp.CFrame.LookVector
+    end
+    moveDir = Vector3.new(moveDir.X, 0, moveDir.Z).Unit
+
+    if State.GhostTrail then
+        SpawnGhostAfterimage()
+    end
+
+    -- ใช้ LinearVelocity / BodyVelocity อย่างปลอดภัยเพื่อพุ่งหลบแบบนุ่มนวล
+    local attachment = Instance.new("Attachment")
+    attachment.Parent = hrp
+
+    local bv = Instance.new("LinearVelocity")
+    bv.Attachment0 = attachment
+    bv.MaxForce = 55000
+    bv.VectorVelocity = moveDir * (State.DashDistance * 3.2)
+    bv.Parent = hrp
+
+    task.delay(0.16, function()
+        if bv then bv:Destroy() end
+        if attachment then attachment:Destroy() end
+    end)
+
+    task.delay(State.DashCooldown, function()
+        State.DashOnCooldown = false
+    end)
+end
+
+--============================================================
+-- สร้าง Tabs & Controls ทั้งหมด
+--============================================================
+local MoveTab = CreateTab("เคลื่อนที่", "⚡")
+local DodgeTab = CreateTab("หลบหลีก", "🌀")
+local VisualTab = CreateTab("แสดงผล", "🎨")
+local SettingTab = CreateTab("ตั้งค่า", "⚙")
+
+-- [TAB 1: เคลื่อนที่]
+MoveTab:AddSection("ความเร็ว & การกระโดด")
+MoveTab:AddToggle("เปิดปรับความเร็วเดิน", "ซิงค์ค่าความเร็วอัตโนมัติเมื่อเกิดใหม่", false, function(on)
+    State.SpeedEnabled = on
+    ApplyCharacterStats()
+    Notify("การเคลื่อนที่", on and ("เปิดความเร็ว: " .. State.WalkSpeed) or "คืนค่าความเร็วปกติ")
+end)
+
+local SpeedSlider = MoveTab:AddSlider("ความเร็วเดิน (WalkSpeed)", 16, 120, State.WalkSpeed, 1, "", function(val)
+    State.WalkSpeed = val
+    if State.SpeedEnabled then
+        ApplyCharacterStats()
+    end
+end)
+
+MoveTab:AddTextBox("กรอกความเร็วเดินโดยตรง", "พิมพ์เลข 16 - 120 แล้วกด Enter", tostring(State.WalkSpeed), function(text, enterPressed)
+    local num = tonumber(text)
+    if num then
+        num = math.clamp(num, 16, 120)
+        State.WalkSpeed = num
+        SpeedSlider:Set(num, false)
+        if State.SpeedEnabled then
+            ApplyCharacterStats()
+        end
+        if enterPressed then
+            Notify("ตั้งค่าความเร็ว", "อัปเดตเป็น " .. num)
+        end
+    end
+end, false)
+
+MoveTab:AddToggle("เปิดปรับแรงกระโดด", "รองรับทั้ง JumpPower และ JumpHeight", false, function(on)
+    State.JumpEnabled = on
+    ApplyCharacterStats()
+    Notify("การเคลื่อนที่", on and ("เปิดแรงกระโดด: " .. State.JumpPower) or "คืนค่ากระโดดปกติ")
+end)
+
+MoveTab:AddSlider("แรงกระโดด (JumpPower)", 50, 180, State.JumpPower, 1, "", function(val)
+    State.JumpPower = val
+    if State.JumpEnabled then
+        ApplyCharacterStats()
+    end
+end)
+
+MoveTab:AddToggle("วิ่งเสริมเมื่อกด LeftShift", "คูณความเร็วเพิ่มตอนหลบฉุกเฉิน", false, function(on)
+    State.SprintBoost = on
+    ApplyCharacterStats()
+end)
+
+-- [TAB 2: หลบหลีก]
+DodgeTab:AddSection("ระบบแดชหลบหลีก")
+DodgeTab:AddToggle("เปิดใช้งานปุ่มแดชหลบหลีก", "กดปุ่มที่ตั้งไว้เพื่อพุ่งหลบตามทิศทางเดิน", true, function(on)
+    State.DashEnabled = on
+    Notify("หลบหลีก", on and "เปิดระบบแดชแล้ว" or "ปิดระบบแดชแล้ว")
+end)
+
+DodgeTab:AddSlider("ระยะพุ่งหลบ (Dash Power)", 10, 60, State.DashDistance, 1, "", function(val)
+    State.DashDistance = val
+end)
+
+DodgeTab:AddSlider("คูลดาวน์แดช (วินาที)", 0.3, 4.0, State.DashCooldown, 0.1, "s", function(val)
+    State.DashCooldown = val
+end)
+
+DodgeTab:AddTextBox("ปุ่มกดแดช (Keybind)", "เช่น Q, E, F, X", "Q", function(text, enterPressed)
+    local clean = string.upper(string.gsub(text, "%s+", ""))
+    local ok, keyEnum = pcall(function()
+        return Enum.KeyCode[clean]
+    end)
+    if ok and keyEnum then
+        State.DashKey = keyEnum
+        if enterPressed then
+            Notify("หลบหลีก", "เปลี่ยนปุ่มแดชเป็น [" .. clean .. "]")
+        end
+    elseif enterPressed and clean ~= "" then
+        Notify("หลบหลีก", "ไม่พบปุ่มชื่อ " .. clean)
+    end
+end, false)
+
+DodgeTab:AddToggle("เอฟเฟกต์เงาตามตัว (Ghost Trail)", "สร้างเงาสีม่วงตอนพุ่งหลบ", false, function(on)
+    State.GhostTrail = on
+end)
+
+DodgeTab:AddButton("ทดสอบแดชหลบหลีกทันที", function()
+    PerformDodgeDash()
+end)
+
+-- [TAB 3: การแสดงผล]
+VisualTab:AddSection("แสง & มุมกล้อง")
+VisualTab:AddSlider("มุมกล้อง (Camera FOV)", 60, 120, State.FOV, 1, "°", function(val)
+    State.FOV = val
+    ApplyCameraFOV()
+end)
+
+VisualTab:AddToggle("โหมดสว่างชัด (Fullbright)", "ช่วยให้เห็นพื้นที่หลบหลีกชัดเจน", false, function(on)
+    State.Fullbright = on
+    if on then State.PurpleAtmosphere = false end
+    ApplyLightingSettings()
+end)
+
+VisualTab:AddToggle("บรรยากาศดำม่วง (Purple Mood)", "ปรับโทนแสงในฉากเป็นม่วงเข้ม", false, function(on)
+    State.PurpleAtmosphere = on
+    if on then State.Fullbright = false end
+    ApplyLightingSettings()
+end)
+
+VisualTab:AddSection("ปรับแต่งหน้าต่าง GUI")
+VisualTab:AddSlider("ความโปร่งใสหน้าต่าง", 0, 0.55, State.UIOpacity, 0.01, "", function(val)
+    State.UIOpacity = val
+    MainFrame.BackgroundTransparency = val
+end)
+
+-- [TAB 4: ตั้งค่า]
+SettingTab:AddSection("ข้อความ & สถานะ")
+SettingTab:AddTextBox("ข้อความสถานะใต้ชื่อแมพ", "พิมพ์ข้อความที่ต้องการแสดง...", State.PlayerNote, function(text)
+    State.PlayerNote = (text ~= "" and text) or "หลบหลีก • พร้อมใช้งาน"
+    StatusTextLabel.Text = State.PlayerNote
+end, true)
+
+SettingTab:AddTextBox("ข้อความบนวงกลมลายน้ำ", "เช่น หลบ / VIP / GG", "หลบ", function(text)
+    local t = (text ~= "" and string.sub(text, 1, 6)) or "หลบ"
+    WatermarkTitle.Text = t
+end, true)
+
+SettingTab:AddSection("จัดการระบบ")
+SettingTab:AddButton("รีเซ็ตตำแหน่งหน้าต่าง & วงกลม", function()
+    Watermark.Position = UDim2.new(0, 16, 0, 16)
+    MainFrame.Position = MAIN_DEFAULT_POS
+    Notify("ตั้งค่า", "รีเซ็ตตำแหน่งกลับด้านซ้ายบนแล้ว")
+end)
+
+SettingTab:AddButton("รีเซ็ตค่าทั้งหมดกลับเริ่มต้น", function()
+    State.SpeedEnabled = false
+    State.JumpEnabled = false
+    State.SprintBoost = false
+    State.WalkSpeed = 16
+    State.JumpPower = 50
+    State.FOV = 70
+    State.Fullbright = false
+    State.PurpleAtmosphere = false
+    SpeedSlider:Set(16, false)
+    ApplyCharacterStats()
+    ApplyCameraFOV()
+    ApplyLightingSettings()
+    Notify("ตั้งค่า", "รีเซ็ตค่าตัวละครและแสงแล้ว")
+end)
+
+--============================================================
+-- Keyboard Shortcuts & Cleanup
+--============================================================
+local function DestroyGui()
+    if State.Destroyed then return end
+    State.Destroyed = true
+
+    -- คืนค่าสภาพเดิม
+    State.SpeedEnabled = false
+    State.JumpEnabled = false
+    State.Fullbright = false
+    State.PurpleAtmosphere = false
+    State.FOV = 70
+    ApplyCharacterStats()
+    ApplyCameraFOV()
+    ApplyLightingSettings()
+
+    -- ตัดการเชื่อมต่อทั้งหมด
+    for _, conn in ipairs(Connections) do
+        pcall(function() conn:Disconnect() end)
+    end
+    table.clear(Connections)
+
+    if ScreenGui and ScreenGui.Parent then
+        ScreenGui:Destroy()
+    end
+end
+
+TrackConnection(CloseBtn.MouseButton1Click:Connect(DestroyGui))
+
+TrackConnection(UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.KeyCode == Enum.KeyCode.RightControl or input.KeyCode == Enum.KeyCode.Insert then
+        SetWindowOpen(not State.WindowOpen)
+    elseif input.KeyCode == State.DashKey then
+        PerformDodgeDash()
+    elseif input.KeyCode == Enum.KeyCode.LeftShift and State.SprintBoost and State.SpeedEnabled then
+        ApplyCharacterStats()
+    end
+end))
+
+TrackConnection(UserInputService.InputEnded:Connect(function(input)
+    if input.KeyCode == Enum.KeyCode.LeftShift and State.SprintBoost and State.SpeedEnabled then
+        ApplyCharacterStats()
+    end
+end))
+
+-- อัปเดตอัตโนมัติเมื่อเกิดใหม่ (Respawn)
+TrackConnection(LocalPlayer.CharacterAdded:Connect(function()
+    task.wait(0.35)
+    ApplyCharacterStats()
+    ApplyCameraFOV()
+end))
+
+-- เปิดแท็บแรกเป็นค่าเริ่มต้น
+SelectTab("เคลื่อนที่")
+Notify("หลบหลีก GUI", "โหลดเสร็จสมบูรณ์ • กดวงกลมหรือ RightCtrl เพื่อย่อ")

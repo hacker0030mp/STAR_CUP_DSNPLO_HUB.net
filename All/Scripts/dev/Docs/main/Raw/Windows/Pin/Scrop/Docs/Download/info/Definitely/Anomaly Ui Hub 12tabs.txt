@@ -1,0 +1,1238 @@
+--[[
+================================================================================
+  ANOMALY UI HUB — 12-CATEGORY MODULAR FRAMEWORK (DARK PURPLE v2.0)
+  Environment : Roblox Studio (LocalScript -> StarterPlayerScripts)
+  Language    : Lua / Luau (Single-file Client UI, No Server Script Required)
+  Map Label   : ค้นหาความผิดปกติ / เจาะไปยังแกนกลางของโลก
+================================================================================
+  โครงสร้างระบบ (Architecture Overview):
+    [1] CONFIG & CONSTANTS       — ข้อมูลแมพ, ฟอนต์, ชุดธีมสีดำ-ม่วง (3 พาเลท)
+    [2] STATE & THEME REGISTRY   — จัดเก็บสถานะและออบเจกต์ UI เพื่ออัปเดตเรียลไทม์
+    [3] UTILITIES & LIFECYCLE    — ฟังก์ชันช่วยจัดวาง, ล็อคขอบจอ, จัดการ Connection
+    [4] SERVICES (Audio/Notify)  — ระบบแจ้งเตือนแบบคิวและเสียงคลิก UI
+    [5] WINDOW & WATERMARK       — หน้าต่างหลัก (ย่อ-ขยายได้) + วงกลมลายน้ำซ้ายบน
+    [6] COMPONENT FACTORY        — Tab, Card, Label, Button, Toggle, Slider, TextBox
+    [7] 12 CATEGORY MODULES      — แยกสัดส่วนชัดเจน ครบทั้ง 12 หมวดหมู่
+    [8] BOOTSTRAP & CLEANUP      — ปุ่มลัดคีย์บอร์ด, จับขนาดจอเปลี่ยน, ล้างทรัพยากร
+================================================================================
+  วิธีติดตั้งใน Roblox Studio:
+    1. เปิด Explorer > StarterPlayer > StarterPlayerScripts
+    2. คลิกขวา > Insert Object > LocalScript
+    3. วางโค้ดทั้งหมดลงไปแล้วกด Play เพื่อทดสอบ
+]]
+
+-- ============================================================================
+-- [1] CONFIG & CONSTANTS
+-- ============================================================================
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local Stats = game:GetService("Stats")
+local SoundService = game:GetService("SoundService")
+local Lighting = game:GetService("Lighting")
+local Workspace = game:GetService("Workspace")
+
+local localPlayer = Players.LocalPlayer
+local playerGui = localPlayer:WaitForChild("PlayerGui")
+
+local CONFIG = {
+	GuiName = "DarkPurple_12Tab_Hub_v2",
+	MapName = "ค้นหาความผิดปกติ",
+	CustomMapSlot = "เจาะไปยังแกนกลางของโลก", -- เปลี่ยนชื่อแมพของคุณได้ที่นี่
+	Version = "2.0.0-STUDIO",
+	SliderHardMax = 9000000, -- เพดานสูงสุดที่ตั้งค่าได้ (9,000,000)
+	DefaultSliderMax = 600,
+	MinWindowSize = Vector2.new(360, 260),
+	MaxWindowSize = Vector2.new(900, 650),
+	ScreenMargin = 8,
+	ToggleKey = Enum.KeyCode.RightShift,
+}
+
+local PALETTES = {
+	Obsidian = {
+		Name = "Obsidian Purple (ดำ-ม่วงออบซิเดียน)",
+		BgDark = Color3.fromRGB(13, 10, 21),
+		BgPanel = Color3.fromRGB(21, 16, 35),
+		BgCard = Color3.fromRGB(30, 23, 49),
+		BgButton = Color3.fromRGB(48, 34, 78),
+		Accent = Color3.fromRGB(162, 89, 255),
+		AccentSoft = Color3.fromRGB(115, 62, 200),
+		AccentGlow = Color3.fromRGB(205, 145, 255),
+		TextMain = Color3.fromRGB(244, 238, 255),
+		TextSub = Color3.fromRGB(178, 165, 212),
+		Success = Color3.fromRGB(85, 212, 152),
+		Danger = Color3.fromRGB(228, 76, 108),
+		Warning = Color3.fromRGB(245, 185, 72),
+	},
+	NeonViolet = {
+		Name = "Neon Violet (ม่วงนีออน)",
+		BgDark = Color3.fromRGB(15, 9, 24),
+		BgPanel = Color3.fromRGB(24, 15, 40),
+		BgCard = Color3.fromRGB(35, 21, 56),
+		BgButton = Color3.fromRGB(58, 30, 92),
+		Accent = Color3.fromRGB(214, 78, 255),
+		AccentSoft = Color3.fromRGB(155, 44, 202),
+		AccentGlow = Color3.fromRGB(242, 162, 255),
+		TextMain = Color3.fromRGB(250, 240, 255),
+		TextSub = Color3.fromRGB(194, 168, 218),
+		Success = Color3.fromRGB(85, 218, 168),
+		Danger = Color3.fromRGB(235, 75, 125),
+		Warning = Color3.fromRGB(250, 195, 75),
+	},
+	Midnight = {
+		Name = "Midnight Indigo (น้ำเงิน-ม่วงราตรี)",
+		BgDark = Color3.fromRGB(10, 12, 24),
+		BgPanel = Color3.fromRGB(17, 20, 38),
+		BgCard = Color3.fromRGB(24, 29, 54),
+		BgButton = Color3.fromRGB(38, 46, 86),
+		Accent = Color3.fromRGB(115, 125, 255),
+		AccentSoft = Color3.fromRGB(74, 82, 196),
+		AccentGlow = Color3.fromRGB(172, 182, 255),
+		TextMain = Color3.fromRGB(238, 242, 255),
+		TextSub = Color3.fromRGB(162, 174, 214),
+		Success = Color3.fromRGB(80, 212, 165),
+		Danger = Color3.fromRGB(228, 78, 108),
+		Warning = Color3.fromRGB(245, 190, 75),
+	},
+}
+
+local FONTS = {
+	{ Name = "GothamBold", Enum = Enum.Font.GothamBold },
+	{ Name = "Gotham", Enum = Enum.Font.Gotham },
+	{ Name = "GothamSemibold", Enum = Enum.Font.GothamSemibold },
+	{ Name = "SourceSansBold", Enum = Enum.Font.SourceSansBold },
+	{ Name = "RobotoMono", Enum = Enum.Font.RobotoMono },
+}
+
+-- ลบอินสแตนซ์เดิมก่อนสร้างใหม่เสมอ
+local oldGui = playerGui:FindFirstChild(CONFIG.GuiName)
+if oldGui then
+	oldGui:Destroy()
+end
+
+-- ============================================================================
+-- [2] STATE & THEME REGISTRY
+-- ============================================================================
+local State = {
+	Alive = true,
+	Language = "TH",
+	FontIndex = 1,
+	TextSize = 12,
+	TextStroke = false,
+	WindowTransparency = 0.04,
+	SliderMax = CONFIG.DefaultSliderMax,
+	CurrentRound = 0,
+	MaxRound = 8,
+	TargetValue = 0,
+	ShowHUD = true,
+	ShowWatermark = true,
+	SoundEnabled = true,
+	SoundVolume = 0.6,
+	SoundSpeed = 1.0,
+	CameraFOV = 70,
+	UIBlur = false,
+	ActiveTabIndex = 1,
+	Notes = {},
+	ThemeKey = "Obsidian",
+}
+
+local Theme = PALETTES[State.ThemeKey]
+
+local Registry = {
+	Connections = {},
+	TextItems = {},      -- { Obj, TH, EN, KeepText }
+	ThemeCallbacks = {}, -- function(newTheme)
+	Tabs = {},
+	Pages = {},
+	ScalableSliders = {},
+	Checklists = {},
+}
+
+-- ============================================================================
+-- [3] UTILITIES & LIFECYCLE
+-- ============================================================================
+local Util = {}
+
+function Util.AddConn(conn)
+	if conn then
+		table.insert(Registry.Connections, conn)
+	end
+	return conn
+end
+
+function Util.Corner(parent, radius)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, radius)
+	c.Parent = parent
+	return c
+end
+
+function Util.Stroke(parent, color, thickness)
+	local s = Instance.new("UIStroke")
+	s.Color = color or Theme.Accent
+	s.Thickness = thickness or 1.2
+	s.Parent = parent
+	return s
+end
+
+function Util.Padding(parent, top, bottom, left, right)
+	local p = Instance.new("UIPadding")
+	p.PaddingTop = UDim.new(0, top or 0)
+	p.PaddingBottom = UDim.new(0, bottom or 0)
+	p.PaddingLeft = UDim.new(0, left or 0)
+	p.PaddingRight = UDim.new(0, right or 0)
+	p.Parent = parent
+	return p
+end
+
+function Util.Tween(obj, duration, props)
+	local info = TweenInfo.new(duration or 0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	local tw = TweenService:Create(obj, info, props)
+	tw:Play()
+	return tw
+end
+
+function Util.GetViewport()
+	local cam = Workspace.CurrentCamera
+	return cam and cam.ViewportSize or Vector2.new(1280, 720)
+end
+
+function Util.ClampToScreen(x, y, w, h, margin)
+	local vp = Util.GetViewport()
+	local m = margin or CONFIG.ScreenMargin
+	local maxX = math.max(m, vp.X - w - m)
+	local maxY = math.max(m, vp.Y - h - m)
+	return math.clamp(x, m, maxX), math.clamp(y, m, maxY)
+end
+
+function Util.FormatNumber(n)
+	local s = tostring(math.floor(tonumber(n) or 0))
+	return s:reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")
+end
+
+function Util.RegisterText(obj, th, en, keepText)
+	table.insert(Registry.TextItems, {
+		Obj = obj,
+		TH = th,
+		EN = en or th,
+		KeepText = keepText or false,
+	})
+end
+
+function Util.ApplyTextSettings()
+	local fontObj = (FONTS[State.FontIndex] or FONTS[1]).Enum
+	for i = #Registry.TextItems, 1, -1 do
+		local item = Registry.TextItems[i]
+		local obj = item.Obj
+		if obj and obj.Parent then
+			obj.Font = fontObj
+			obj.TextSize = State.TextSize
+			obj.TextStrokeTransparency = State.TextStroke and 0.35 or 1
+			if not item.KeepText then
+				obj.Text = (State.Language == "TH") and item.TH or item.EN
+			end
+		else
+			table.remove(Registry.TextItems, i)
+		end
+	end
+end
+
+function Util.BindTheme(fn)
+	table.insert(Registry.ThemeCallbacks, fn)
+	pcall(fn, Theme)
+end
+
+function Util.SetTheme(themeKey)
+	local target = PALETTES[themeKey]
+	if not target then return end
+	State.ThemeKey = themeKey
+	Theme = target
+	for _, fn in ipairs(Registry.ThemeCallbacks) do
+		pcall(fn, Theme)
+	end
+end
+
+-- ============================================================================
+-- [4] SERVICES (AUDIO & NOTIFICATION)
+-- ============================================================================
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = CONFIG.GuiName
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = playerGui
+
+local AudioFX = {}
+do
+	local click = Instance.new("Sound")
+	click.Name = "Hub_ClickFX"
+	click.SoundId = "rbxassetid://6895079853"
+	click.Volume = State.SoundVolume * 0.4
+	click.Parent = SoundService
+
+	function AudioFX.Click()
+		if not State.SoundEnabled then return end
+		click.Volume = State.SoundVolume * 0.4
+		click.PlaybackSpeed = State.SoundSpeed
+		pcall(function() click:Play() end)
+	end
+
+	function AudioFX.Destroy()
+		pcall(function() click:Destroy() end)
+	end
+end
+
+local Notify = {}
+do
+	local holder = Instance.new("Frame")
+	holder.Name = "Notifications"
+	holder.Size = UDim2.new(0, 270, 0, 220)
+	holder.Position = UDim2.new(1, -284, 1, -234)
+	holder.BackgroundTransparency = 1
+	holder.Parent = screenGui
+
+	local layout = Instance.new("UIListLayout")
+	layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+	layout.Padding = UDim.new(0, 6)
+	layout.Parent = holder
+
+	function Notify.Push(title, message, accentColor)
+		if not State.Alive then return end
+		local col = accentColor or Theme.Accent
+
+		local card = Instance.new("Frame")
+		card.Size = UDim2.new(1, 0, 0, 50)
+		card.BackgroundColor3 = Theme.BgPanel
+		card.BackgroundTransparency = 1
+		card.BorderSizePixel = 0
+		card.Parent = holder
+		Util.Corner(card, 8)
+		local st = Util.Stroke(card, col, 1.3)
+		st.Transparency = 1
+
+		local bar = Instance.new("Frame")
+		bar.Size = UDim2.new(0, 4, 1, -12)
+		bar.Position = UDim2.new(0, 6, 0, 6)
+		bar.BackgroundColor3 = col
+		bar.BorderSizePixel = 0
+		bar.Parent = card
+		Util.Corner(bar, 2)
+
+		local tLbl = Instance.new("TextLabel")
+		tLbl.BackgroundTransparency = 1
+		tLbl.Position = UDim2.new(0, 16, 0, 5)
+		tLbl.Size = UDim2.new(1, -24, 0, 18)
+		tLbl.Font = Enum.Font.GothamBold
+		tLbl.TextSize = 12
+		tLbl.TextColor3 = col
+		tLbl.TextXAlignment = Enum.TextXAlignment.Left
+		tLbl.Text = tostring(title)
+		tLbl.Parent = card
+
+		local mLbl = Instance.new("TextLabel")
+		mLbl.BackgroundTransparency = 1
+		mLbl.Position = UDim2.new(0, 16, 0, 24)
+		mLbl.Size = UDim2.new(1, -24, 0, 20)
+		mLbl.Font = Enum.Font.Gotham
+		mLbl.TextSize = 11
+		mLbl.TextColor3 = Theme.TextMain
+		mLbl.TextXAlignment = Enum.TextXAlignment.Left
+		mLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		mLbl.Text = tostring(message)
+		mLbl.Parent = card
+
+		Util.Tween(card, 0.18, { BackgroundTransparency = 0.05 })
+		Util.Tween(st, 0.18, { Transparency = 0 })
+
+		task.delay(3.0, function()
+			if card and card.Parent then
+				Util.Tween(card, 0.2, { BackgroundTransparency = 1 })
+				Util.Tween(st, 0.2, { Transparency = 1 })
+				task.wait(0.22)
+				if card and card.Parent then card:Destroy() end
+			end
+		end)
+	end
+end
+
+-- ============================================================================
+-- [5] WINDOW SHELL, RESIZE HANDLE & DRAGGABLE CIRCULAR WATERMARK
+-- ============================================================================
+local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+local defaultW = isMobile and 480 or 620
+local defaultH = isMobile and 340 or 425
+local vpStart = Util.GetViewport()
+local startX, startY = Util.ClampToScreen((vpStart.X - defaultW) / 2, (vpStart.Y - defaultH) / 2, defaultW, defaultH)
+
+local main = Instance.new("Frame")
+main.Name = "MainWindow"
+main.Size = UDim2.new(0, defaultW, 0, defaultH)
+main.Position = UDim2.new(0, startX, 0, startY)
+main.BackgroundColor3 = Theme.BgDark
+main.BackgroundTransparency = State.WindowTransparency
+main.BorderSizePixel = 0
+main.ClipsDescendants = true
+main.Parent = screenGui
+Util.Corner(main, 12)
+local mainStroke = Util.Stroke(main, Theme.Accent, 1.8)
+
+-- Header
+local header = Instance.new("Frame")
+header.Name = "Header"
+header.Size = UDim2.new(1, 0, 0, 42)
+header.BackgroundColor3 = Theme.BgPanel
+header.BorderSizePixel = 0
+header.Parent = main
+Util.Corner(header, 12)
+
+local headerBadge = Instance.new("Frame")
+headerBadge.Size = UDim2.new(0, 8, 0, 22)
+headerBadge.Position = UDim2.new(0, 12, 0.5, -11)
+headerBadge.BackgroundColor3 = Theme.Accent
+headerBadge.BorderSizePixel = 0
+headerBadge.Parent = header
+Util.Corner(headerBadge, 4)
+
+local headerTitle = Instance.new("TextLabel")
+headerTitle.BackgroundTransparency = 1
+headerTitle.Position = UDim2.new(0, 28, 0, 0)
+headerTitle.Size = UDim2.new(1, -115, 1, 0)
+headerTitle.Font = Enum.Font.GothamBold
+headerTitle.TextSize = 13
+headerTitle.TextColor3 = Theme.TextMain
+headerTitle.TextXAlignment = Enum.TextXAlignment.Left
+headerTitle.TextTruncate = Enum.TextTruncate.AtEnd
+headerTitle.Text = CONFIG.MapName .. "  •  " .. CONFIG.CustomMapSlot
+headerTitle.Parent = header
+
+local verBadge = Instance.new("TextLabel")
+verBadge.AnchorPoint = Vector2.new(1, 0.5)
+verBadge.Position = UDim2.new(1, -42, 0.5, 0)
+verBadge.Size = UDim2.new(0, 56, 0, 20)
+verBadge.BackgroundColor3 = Theme.BgCard
+verBadge.Font = Enum.Font.GothamBold
+verBadge.TextSize = 10
+verBadge.TextColor3 = Theme.AccentGlow
+verBadge.Text = "v2.0"
+verBadge.Parent = header
+Util.Corner(verBadge, 5)
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.AnchorPoint = Vector2.new(1, 0.5)
+closeBtn.Position = UDim2.new(1, -9, 0.5, 0)
+closeBtn.Size = UDim2.new(0, 26, 0, 24)
+closeBtn.BackgroundColor3 = Theme.Danger
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 12
+closeBtn.TextColor3 = Color3.new(1, 1, 1)
+closeBtn.Text = "X"
+closeBtn.Parent = header
+Util.Corner(closeBtn, 6)
+
+-- Sidebar (12 Tabs)
+local sidebar = Instance.new("ScrollingFrame")
+sidebar.Name = "Sidebar"
+sidebar.Position = UDim2.new(0, 8, 0, 50)
+sidebar.Size = UDim2.new(0, 154, 1, -58)
+sidebar.BackgroundColor3 = Theme.BgPanel
+sidebar.BorderSizePixel = 0
+sidebar.ScrollBarThickness = 3
+sidebar.ScrollBarImageColor3 = Theme.Accent
+sidebar.AutomaticCanvasSize = Enum.AutomaticSize.Y
+sidebar.CanvasSize = UDim2.new(0, 0, 0, 0)
+sidebar.Parent = main
+Util.Corner(sidebar, 8)
+Util.Padding(sidebar, 6, 6, 6, 6)
+
+local sideLayout = Instance.new("UIListLayout")
+sideLayout.Padding = UDim.new(0, 5)
+sideLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+sideLayout.Parent = sidebar
+
+-- Content Box
+local content = Instance.new("Frame")
+content.Name = "Content"
+content.Position = UDim2.new(0, 170, 0, 50)
+content.Size = UDim2.new(1, -178, 1, -58)
+content.BackgroundColor3 = Theme.BgPanel
+content.BorderSizePixel = 0
+content.Parent = main
+Util.Corner(content, 8)
+
+-- Resize Handle (Bottom-Right)
+local resizeBtn = Instance.new("TextButton")
+resizeBtn.Name = "ResizeHandle"
+resizeBtn.AnchorPoint = Vector2.new(1, 1)
+resizeBtn.Position = UDim2.new(1, -3, 1, -3)
+resizeBtn.Size = UDim2.new(0, 22, 0, 22)
+resizeBtn.BackgroundColor3 = Theme.BgButton
+resizeBtn.Font = Enum.Font.GothamBold
+resizeBtn.TextSize = 13
+resizeBtn.TextColor3 = Theme.AccentGlow
+resizeBtn.Text = "↘"
+resizeBtn.ZIndex = 10
+resizeBtn.Parent = main
+Util.Corner(resizeBtn, 6)
+
+-- Draggable Circular Watermark (Top-Left, clamped inside screen bounds)
+local watermark = Instance.new("TextButton")
+watermark.Name = "CircularWatermark"
+watermark.Size = UDim2.new(0, 48, 0, 48)
+watermark.Position = UDim2.new(0, 14, 0, 14)
+watermark.BackgroundColor3 = Theme.BgPanel
+watermark.Font = Enum.Font.GothamBold
+watermark.TextSize = 13
+watermark.TextColor3 = Theme.AccentGlow
+watermark.Text = "UI"
+watermark.AutoButtonColor = false
+watermark.Parent = screenGui
+Util.Corner(watermark, 24)
+local wmStroke = Util.Stroke(watermark, Theme.Accent, 2)
+
+local wmGrad = Instance.new("UIGradient")
+wmGrad.Color = ColorSequence.new(Color3.fromRGB(205, 130, 255), Color3.fromRGB(82, 42, 175))
+wmGrad.Rotation = 45
+wmGrad.Parent = wmStroke
+
+-- Bind core shell elements to live Theme updates
+Util.BindTheme(function(t)
+	main.BackgroundColor3 = t.BgDark
+	mainStroke.Color = t.Accent
+	header.BackgroundColor3 = t.BgPanel
+	headerBadge.BackgroundColor3 = t.Accent
+	headerTitle.TextColor3 = t.TextMain
+	verBadge.BackgroundColor3 = t.BgCard
+	verBadge.TextColor3 = t.AccentGlow
+	sidebar.BackgroundColor3 = t.BgPanel
+	sidebar.ScrollBarImageColor3 = t.Accent
+	content.BackgroundColor3 = t.BgPanel
+	resizeBtn.BackgroundColor3 = t.BgButton
+	resizeBtn.TextColor3 = t.AccentGlow
+	watermark.BackgroundColor3 = t.BgPanel
+	watermark.TextColor3 = t.AccentGlow
+	wmStroke.Color = t.Accent
+	for i, tb in ipairs(Registry.Tabs) do
+		if i == State.ActiveTabIndex then
+			tb.BackgroundColor3 = t.AccentSoft
+			tb.TextColor3 = Color3.new(1, 1, 1)
+		else
+			tb.BackgroundColor3 = t.BgCard
+			tb.TextColor3 = t.TextSub
+		end
+	end
+end)
+
+-- Unified Drag Controller (Header + Resize + Watermark)
+local dragState = { Mode = nil, Start = Vector2.zero, Origin = Vector2.zero, Size = Vector2.zero, Moved = false }
+
+header.InputBegan:Connect(function(inp)
+	if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+		dragState.Mode = "Window"
+		dragState.Start = inp.Position
+		dragState.Origin = main.AbsolutePosition
+	end
+end)
+
+resizeBtn.InputBegan:Connect(function(inp)
+	if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+		dragState.Mode = "Resize"
+		dragState.Start = inp.Position
+		dragState.Size = main.AbsoluteSize
+	end
+end)
+
+watermark.InputBegan:Connect(function(inp)
+	if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+		dragState.Mode = "Watermark"
+		dragState.Start = inp.Position
+		dragState.Origin = watermark.AbsolutePosition
+		dragState.Moved = false
+	end
+end)
+
+Util.AddConn(UserInputService.InputChanged:Connect(function(inp)
+	if not dragState.Mode then return end
+	if inp.UserInputType ~= Enum.UserInputType.MouseMovement and inp.UserInputType ~= Enum.UserInputType.Touch then return end
+
+	local delta = inp.Position - dragState.Start
+	if dragState.Mode == "Window" then
+		local cx, cy = Util.ClampToScreen(dragState.Origin.X + delta.X, dragState.Origin.Y + delta.Y, main.AbsoluteSize.X, main.AbsoluteSize.Y)
+		main.Position = UDim2.new(0, cx, 0, cy)
+	elseif dragState.Mode == "Resize" then
+		local vp = Util.GetViewport()
+		local limW = math.min(CONFIG.MaxWindowSize.X, math.max(CONFIG.MinWindowSize.X, vp.X - main.AbsolutePosition.X - CONFIG.ScreenMargin))
+		local limH = math.min(CONFIG.MaxWindowSize.Y, math.max(CONFIG.MinWindowSize.Y, vp.Y - main.AbsolutePosition.Y - CONFIG.ScreenMargin))
+		local newW = math.clamp(dragState.Size.X + delta.X, CONFIG.MinWindowSize.X, limW)
+		local newH = math.clamp(dragState.Size.Y + delta.Y, CONFIG.MinWindowSize.Y, limH)
+		main.Size = UDim2.new(0, newW, 0, newH)
+	elseif dragState.Mode == "Watermark" then
+		if delta.Magnitude > 5 then dragState.Moved = true end
+		local cx, cy = Util.ClampToScreen(dragState.Origin.X + delta.X, dragState.Origin.Y + delta.Y, watermark.AbsoluteSize.X, watermark.AbsoluteSize.Y)
+		watermark.Position = UDim2.new(0, cx, 0, cy)
+	end
+end))
+
+Util.AddConn(UserInputService.InputEnded:Connect(function(inp)
+	if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+		dragState.Mode = nil
+	end
+end))
+
+watermark.MouseButton1Click:Connect(function()
+	if not dragState.Moved then
+		AudioFX.Click()
+		main.Visible = not main.Visible
+	end
+end)
+
+closeBtn.MouseButton1Click:Connect(function()
+	AudioFX.Click()
+	main.Visible = false
+end)
+
+-- ============================================================================
+-- [6] COMPONENT FACTORY (Tab, Section, Label, Button, Toggle, Slider, TextBox)
+-- ============================================================================
+local UI = {}
+
+function UI.SelectTab(idx)
+	State.ActiveTabIndex = idx
+	for i, pg in ipairs(Registry.Pages) do
+		pg.Visible = (i == idx)
+	end
+	for i, tb in ipairs(Registry.Tabs) do
+		if i == idx then
+			Util.Tween(tb, 0.14, { BackgroundColor3 = Theme.AccentSoft, TextColor3 = Color3.new(1, 1, 1) })
+		else
+			Util.Tween(tb, 0.14, { BackgroundColor3 = Theme.BgCard, TextColor3 = Theme.TextSub })
+		end
+	end
+end
+
+function UI.Tab(th, en)
+	local idx = #Registry.Tabs + 1
+
+	local page = Instance.new("ScrollingFrame")
+	page.Size = UDim2.new(1, -12, 1, -12)
+	page.Position = UDim2.new(0, 6, 0, 6)
+	page.BackgroundTransparency = 1
+	page.ScrollBarThickness = 4
+	page.ScrollBarImageColor3 = Theme.Accent
+	page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	page.CanvasSize = UDim2.new(0, 0, 0, 0)
+	page.Visible = false
+	page.Parent = content
+	Util.Padding(page, 2, 10, 0, 4)
+
+	local pLayout = Instance.new("UIListLayout")
+	pLayout.Padding = UDim.new(0, 6)
+	pLayout.Parent = page
+
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, 0, 0, 30)
+	btn.BackgroundColor3 = Theme.BgCard
+	btn.Font = Enum.Font.GothamSemibold
+	btn.TextSize = 11
+	btn.TextColor3 = Theme.TextSub
+	btn.TextXAlignment = Enum.TextXAlignment.Left
+	btn.TextTruncate = Enum.TextTruncate.AtEnd
+	btn.Text = "  " .. th
+	btn.Parent = sidebar
+	Util.Corner(btn, 6)
+	Util.RegisterText(btn, "  " .. th, "  " .. (en or th))
+
+	btn.MouseButton1Click:Connect(function()
+		AudioFX.Click()
+		UI.SelectTab(idx)
+	end)
+
+	Util.BindTheme(function(t)
+		page.ScrollBarImageColor3 = t.Accent
+	end)
+
+	table.insert(Registry.Pages, page)
+	table.insert(Registry.Tabs, btn)
+	return page
+end
+
+function UI.Section(parent, th, en)
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -4, 0, 22)
+	lbl.BackgroundTransparency = 1
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = 11
+	lbl.TextColor3 = Theme.AccentGlow
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Text = "  ▸ " .. th
+	lbl.Parent = parent
+	Util.RegisterText(lbl, "  ▸ " .. th, "  ▸ " .. (en or th))
+	Util.BindTheme(function(t) lbl.TextColor3 = t.AccentGlow end)
+	return lbl
+end
+
+function UI.Label(parent, th, en, customColor, keepText)
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -4, 0, 28)
+	lbl.BackgroundColor3 = Theme.BgCard
+	lbl.BorderSizePixel = 0
+	lbl.Font = Enum.Font.GothamSemibold
+	lbl.TextSize = 12
+	lbl.TextColor3 = customColor or Theme.TextMain
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.TextTruncate = Enum.TextTruncate.AtEnd
+	lbl.Text = "  " .. th
+	lbl.Parent = parent
+	Util.Corner(lbl, 6)
+	Util.RegisterText(lbl, "  " .. th, "  " .. (en or th), keepText)
+	Util.BindTheme(function(t)
+		lbl.BackgroundColor3 = t.BgCard
+		if not customColor then lbl.TextColor3 = t.TextMain end
+	end)
+	return lbl
+end
+
+function UI.Button(parent, th, en, callback, customColor)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, -4, 0, 32)
+	btn.BackgroundColor3 = customColor or Theme.BgButton
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 12
+	btn.TextColor3 = Color3.new(1, 1, 1)
+	btn.Text = th
+	btn.Parent = parent
+	Util.Corner(btn, 7)
+	Util.RegisterText(btn, th, en or th)
+	if not customColor then
+		Util.BindTheme(function(t) btn.BackgroundColor3 = t.BgButton end)
+	end
+	btn.MouseButton1Click:Connect(function()
+		AudioFX.Click()
+		if callback then callback() end
+	end)
+	return btn
+end
+
+function UI.Toggle(parent, th, en, defaultVal, callback)
+	local active = defaultVal and true or false
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, -4, 0, 34)
+	row.BackgroundColor3 = Theme.BgCard
+	row.BorderSizePixel = 0
+	row.Parent = parent
+	Util.Corner(row, 7)
+
+	local lbl = Instance.new("TextLabel")
+	lbl.BackgroundTransparency = 1
+	lbl.Position = UDim2.new(0, 10, 0, 0)
+	lbl.Size = UDim2.new(1, -74, 1, 0)
+	lbl.Font = Enum.Font.GothamSemibold
+	lbl.TextSize = 12
+	lbl.TextColor3 = Theme.TextMain
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Text = th
+	lbl.Parent = row
+	Util.RegisterText(lbl, th, en or th)
+
+	local sw = Instance.new("TextButton")
+	sw.AnchorPoint = Vector2.new(1, 0.5)
+	sw.Position = UDim2.new(1, -8, 0.5, 0)
+	sw.Size = UDim2.new(0, 54, 0, 22)
+	sw.Font = Enum.Font.GothamBold
+	sw.TextSize = 11
+	sw.TextColor3 = Color3.new(1, 1, 1)
+	sw.Parent = row
+	Util.Corner(sw, 11)
+
+	local function refresh()
+		sw.Text = active and "ON" or "OFF"
+		Util.Tween(sw, 0.14, { BackgroundColor3 = active and Theme.Accent or Color3.fromRGB(60, 52, 82) })
+	end
+	refresh()
+
+	Util.BindTheme(function(t)
+		row.BackgroundColor3 = t.BgCard
+		lbl.TextColor3 = t.TextMain
+		sw.BackgroundColor3 = active and t.Accent or Color3.fromRGB(60, 52, 82)
+	end)
+
+	sw.MouseButton1Click:Connect(function()
+		AudioFX.Click()
+		active = not active
+		refresh()
+		if callback then callback(active) end
+	end)
+
+	return {
+		Set = function(v)
+			active = v and true or false
+			refresh()
+		end,
+		Get = function() return active end,
+	}
+end
+
+function UI.Slider(parent, th, en, minV, maxV, defV, isFloat, callback, isScalable)
+	local curMax = isScalable and (tonumber(State.SliderMax) or maxV) or maxV
+	local val = math.clamp(defV, minV, curMax)
+
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, -4, 0, 48)
+	row.BackgroundColor3 = Theme.BgCard
+	row.BorderSizePixel = 0
+	row.Parent = parent
+	Util.Corner(row, 7)
+
+	local lbl = Instance.new("TextLabel")
+	lbl.BackgroundTransparency = 1
+	lbl.Position = UDim2.new(0, 10, 0, 4)
+	lbl.Size = UDim2.new(1, -112, 0, 18)
+	lbl.Font = Enum.Font.GothamSemibold
+	lbl.TextSize = 11
+	lbl.TextColor3 = Theme.TextMain
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Text = th
+	lbl.Parent = row
+	Util.RegisterText(lbl, th, en or th)
+
+	local valLbl = Instance.new("TextLabel")
+	valLbl.BackgroundTransparency = 1
+	valLbl.Position = UDim2.new(1, -106, 0, 4)
+	valLbl.Size = UDim2.new(0, 96, 0, 18)
+	valLbl.Font = Enum.Font.GothamBold
+	valLbl.TextSize = 11
+	valLbl.TextColor3 = Theme.AccentGlow
+	valLbl.TextXAlignment = Enum.TextXAlignment.Right
+	valLbl.Text = isFloat and string.format("%.1f", val) or Util.FormatNumber(val)
+	valLbl.Parent = row
+
+	local track = Instance.new("Frame")
+	track.Position = UDim2.new(0, 12, 0, 30)
+	track.Size = UDim2.new(1, -24, 0, 8)
+	track.BackgroundColor3 = Color3.fromRGB(52, 42, 76)
+	track.BorderSizePixel = 0
+	track.Parent = row
+	Util.Corner(track, 4)
+
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.new(math.clamp((val - minV) / math.max(curMax - minV, 1), 0, 1), 0, 1, 0)
+	fill.BackgroundColor3 = Theme.Accent
+	fill.BorderSizePixel = 0
+	fill.Parent = track
+	Util.Corner(fill, 4)
+
+	local function render()
+		valLbl.Text = isFloat and string.format("%.1f", val) or Util.FormatNumber(val)
+		local rel = math.clamp((val - minV) / math.max(curMax - minV, 1), 0, 1)
+		fill.Size = UDim2.new(rel, 0, 1, 0)
+	end
+
+	local dragging = false
+	local function setFromX(absX)
+		local rel = math.clamp((absX - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1)
+		local raw = minV + (curMax - minV) * rel
+		val = isFloat and (math.floor(raw * 10) / 10) or math.floor(raw + 0.5)
+		render()
+		if callback then callback(val) end
+	end
+
+	track.InputBegan:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			setFromX(inp.Position.X)
+		end
+	end)
+
+	Util.AddConn(UserInputService.InputChanged:Connect(function(inp)
+		if dragging and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+			setFromX(inp.Position.X)
+		end
+	end))
+
+	Util.AddConn(UserInputService.InputEnded:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end))
+
+	Util.BindTheme(function(t)
+		row.BackgroundColor3 = t.BgCard
+		lbl.TextColor3 = t.TextMain
+		valLbl.TextColor3 = t.AccentGlow
+		fill.BackgroundColor3 = t.Accent
+	end)
+
+	local handle = {
+		SetMax = function(newMax)
+			curMax = math.max(minV + 1, newMax)
+			if val > curMax then
+				val = curMax
+				if callback then callback(val) end
+			end
+			render()
+		end,
+		SetVal = function(newVal)
+			val = math.clamp(tonumber(newVal) or minV, minV, curMax)
+			val = isFloat and (math.floor(val * 10) / 10) or math.floor(val + 0.5)
+			render()
+			if callback then callback(val) end
+		end,
+	}
+
+	if isScalable then
+		table.insert(Registry.ScalableSliders, handle)
+	end
+	return handle
+end
+
+function UI.TextBox(parent, placeholder, defaultText, onSubmit)
+	local box = Instance.new("TextBox")
+	box.Size = UDim2.new(1, -4, 0, 32)
+	box.BackgroundColor3 = Theme.BgDark
+	box.BorderSizePixel = 0
+	box.Font = Enum.Font.Gotham
+	box.TextSize = 12
+	box.TextColor3 = Theme.TextMain
+	box.PlaceholderColor3 = Theme.TextSub
+	box.PlaceholderText = placeholder
+	box.Text = defaultText or ""
+	box.ClearTextOnFocus = false
+	box.Parent = parent
+	Util.Corner(box, 7)
+	local st = Util.Stroke(box, Theme.AccentSoft, 1)
+
+	Util.BindTheme(function(t)
+		box.BackgroundColor3 = t.BgDark
+		box.TextColor3 = t.TextMain
+		box.PlaceholderColor3 = t.TextSub
+		st.Color = t.AccentSoft
+	end)
+
+	box.FocusLost:Connect(function(enterPressed)
+		if onSubmit then onSubmit(box.Text, enterPressed) end
+	end)
+	return box
+end
+
+local function setAllSliderMax(newMax)
+	local n = math.clamp(math.floor(tonumber(newMax) or CONFIG.DefaultSliderMax), 100, CONFIG.SliderHardMax)
+	State.SliderMax = n
+	for _, s in ipairs(Registry.ScalableSliders) do
+		s.SetMax(n)
+	end
+	return n
+end
+
+local function setAllSliderValues(toMax)
+	for _, s in ipairs(Registry.ScalableSliders) do
+		s.SetVal(toMax and State.SliderMax or 0)
+	end
+end
+
+-- ============================================================================
+-- [7] 12 ORGANIZED CATEGORY MODULES
+-- ============================================================================
+
+-- 1. หน้าหลัก (Home)
+local pHome = UI.Tab("1. หน้าหลัก", "1. Home")
+UI.Section(pHome, "ข้อมูลโปรเจกต์", "Project Info")
+UI.Label(pHome, "แมพหลัก: " .. CONFIG.MapName, "Map: " .. CONFIG.MapName)
+UI.Label(pHome, "สล็อตแมพ: " .. CONFIG.CustomMapSlot, "Slot: " .. CONFIG.CustomMapSlot)
+UI.Section(pHome, "สถานะระบบแบบสด", "Live Diagnostics")
+local fpsLbl = UI.Label(pHome, "FPS: ...", "FPS: ...", nil, true)
+local pingLbl = UI.Label(pHome, "Ping: ... ms", "Ping: ... ms", nil, true)
+local ramLbl = UI.Label(pHome, "RAM: ... MB", "RAM: ... MB", nil, true)
+local plrLbl = UI.Label(pHome, "ผู้เล่น: ...", "Players: ...", nil, true)
+
+local frames, lastTick = 0, os.clock()
+Util.AddConn(RunService.RenderStepped:Connect(function()
+	frames += 1
+	local now = os.clock()
+	if now - lastTick >= 0.5 then
+		local fps = math.floor(frames / (now - lastTick) + 0.5)
+		frames = 0
+		lastTick = now
+		if State.ShowHUD then
+			fpsLbl.Text = "  FPS: " .. tostring(fps)
+			local ping = 0
+			pcall(function() ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue()) end)
+			pingLbl.Text = "  Ping: " .. tostring(ping) .. " ms"
+			local ram = 0
+			pcall(function() ram = math.floor(Stats:GetTotalMemoryUsageMb()) end)
+			ramLbl.Text = "  RAM: " .. tostring(ram) .. " MB"
+			plrLbl.Text = string.format("  ผู้เล่น: %d / %d", #Players:GetPlayers(), Players.MaxPlayers)
+		end
+	end
+end))
+
+-- 2. เช็กลิสต์ความผิดปกติ (Checklist)
+local pCheck = UI.Tab("2. เช็กลิสต์", "2. Checklist")
+UI.Section(pCheck, "ตัวนับขบวน / รอบ", "Round Counter")
+local roundLbl = UI.Label(pCheck, "รอบที่: 0 / 8", "Round: 0 / 8", nil, true)
+UI.Button(pCheck, "เพิ่มรอบ (+1)", "Next Round (+1)", function()
+	if State.CurrentRound < State.MaxRound then State.CurrentRound += 1 end
+	roundLbl.Text = string.format("  รอบที่: %d / %d", State.CurrentRound, State.MaxRound)
+end, Theme.Success)
+UI.Button(pCheck, "รีเซ็ตรอบเป็น 0", "Reset Round to 0", function()
+	State.CurrentRound = 0
+	roundLbl.Text = string.format("  รอบที่: 0 / %d", State.MaxRound)
+end, Theme.Danger)
+UI.Section(pCheck, "รายการสังเกตการณ์", "Observation Items")
+table.insert(Registry.Checklists, UI.Toggle(pCheck, "ป้ายหรือตัวหนังสือผิดเพี้ยน", "Sign / Text Changed", false))
+table.insert(Registry.Checklists, UI.Toggle(pCheck, "แสงไฟกระพริบหรือเปลี่ยนสี", "Lighting / Color Anomaly", false))
+table.insert(Registry.Checklists, UI.Toggle(pCheck, "วัตถุหายหรือสลับตำแหน่ง", "Object Missing / Moved", false))
+table.insert(Registry.Checklists, UI.Toggle(pCheck, "ตัวละคร / NPC ผิดปกติ", "NPC Anomaly", false))
+table.insert(Registry.Checklists, UI.Toggle(pCheck, "เสียงประกอบแปลกไป", "Audio Anomaly", false))
+UI.Button(pCheck, "ล้างรายการติ๊กทั้งหมด", "Clear All Checks", function()
+	for _, tgl in ipairs(Registry.Checklists) do tgl.Set(false) end
+	Notify.Push("Checklist", "ล้างรายการเช็กลิสต์แล้ว", Theme.AccentGlow)
+end)
+
+-- 3. ตัวนับ & เป้าหมาย (Counters)
+local pCount = UI.Tab("3. ตัวนับ & เป้าหมาย", "3. Counters")
+UI.Section(pCount, "สไลเดอร์เชื่อมเพดาน 9 ล้าน", "Scalable UI Sliders")
+local targetLbl = UI.Label(pCount, "ค่าเป้าหมาย: 0", "Target: 0", nil, true)
+UI.Slider(pCount, "ค่าเป้าหมาย UI", "UI Target Value", 0, 600, 0, false, function(v)
+	State.TargetValue = v
+	targetLbl.Text = "  ค่าเป้าหมาย: " .. Util.FormatNumber(v)
+end, true)
+UI.Slider(pCount, "คะแนนสะสมทดสอบ", "Sample Score", 0, 600, 0, false, function() end, true)
+UI.Slider(pCount, "ความคืบหน้าทดสอบ", "Sample Progress", 0, 600, 0, false, function() end, true)
+
+-- 4. มุมกล้องและภาพ (Camera UI)
+local pCam = UI.Tab("4. มุมกล้องและภาพ", "4. Camera UI")
+UI.Section(pCam, "การปรับมุมกล้อง", "Camera Controls")
+local fovSlider = UI.Slider(pCam, "มุมมองกล้อง (FOV)", "Field of View (FOV)", 50, 110, 70, false, function(v)
+	State.CameraFOV = v
+	local cam = Workspace.CurrentCamera
+	if cam then cam.FieldOfView = v end
+end, false)
+local blurEffect = nil
+UI.Toggle(pCam, "เบลอพื้นหลังขณะเปิด UI", "UI Background Blur", false, function(on)
+	State.UIBlur = on
+	if on then
+		if not blurEffect then
+			blurEffect = Instance.new("BlurEffect")
+			blurEffect.Size = 8
+			blurEffect.Parent = Lighting
+		end
+		blurEffect.Enabled = true
+	elseif blurEffect then
+		blurEffect.Enabled = false
+	end
+end)
+UI.Button(pCam, "รีเซ็ตมุมกล้องมาตรฐาน (70)", "Reset FOV (70)", function()
+	fovSlider.SetVal(70)
+	Notify.Push("Camera", "รีเซ็ต FOV เป็น 70 แล้ว")
+end)
+
+-- 5. เสียง UI (Audio UI)
+local pAudio = UI.Tab("5. เสียง UI", "5. Audio UI")
+UI.Section(pAudio, "เสียงเอฟเฟกต์หน้าต่าง", "Interface Sound FX")
+UI.Toggle(pAudio, "เปิด/ปิด เสียงคลิก UI", "Enable UI Click FX", true, function(s) State.SoundEnabled = s end)
+UI.Slider(pAudio, "ความดังเสียง UI (%)", "UI Volume (%)", 0, 100, 60, false, function(v) State.SoundVolume = v / 100 end, false)
+UI.Slider(pAudio, "ความเร็วเสียง UI (x)", "UI Speed (x)", 0.5, 2.0, 1.0, true, function(v) State.SoundSpeed = v end, false)
+UI.Button(pAudio, "ทดสอบเสียงคลิก", "Test Click Sound", function()
+	Notify.Push("Audio", "เล่นเสียงทดสอบ UI เรียบร้อย")
+end)
+
+-- 6. การแสดงผล HUD (HUD Display)
+local pHud = UI.Tab("6. การแสดงผล HUD", "6. HUD Display")
+UI.Section(pHud, "ตั้งค่าการแสดงผล", "Display Options")
+UI.Toggle(pHud, "อัปเดตสถานะสด (FPS/Ping)", "Live Status Updates", true, function(s) State.ShowHUD = s end)
+UI.Toggle(pHud, "แสดงวงกลมลายน้ำลากได้", "Show Circular Watermark", true, function(s)
+	State.ShowWatermark = s
+	watermark.Visible = s
+end)
+UI.Slider(pHud, "ความโปร่งใสหน้าต่าง (%)", "Window Transparency (%)", 0, 75, 4, false, function(v)
+	State.WindowTransparency = v / 100
+	main.BackgroundTransparency = State.WindowTransparency
+end, false)
+
+-- 7. ตัวหนังสือ & ฟอนต์ (Text & Font)
+local pText = UI.Tab("7. ตัวหนังสือ & ฟอนต์", "7. Text & Font")
+UI.Section(pText, "ภาษาและรูปแบบฟอนต์", "Language & Typography")
+UI.Button(pText, "สลับภาษา: ไทย / English", "Switch Language: TH / EN", function()
+	State.Language = (State.Language == "TH") and "EN" or "TH"
+	Util.ApplyTextSettings()
+	Notify.Push("Language", State.Language == "TH" and "เปลี่ยนเป็นภาษาไทยแล้ว" or "Switched to English")
+end)
+UI.Button(pText, "เปลี่ยนรูปแบบฟอนต์", "Cycle Font Style", function()
+	State.FontIndex = (State.FontIndex % #FONTS) + 1
+	Util.ApplyTextSettings()
+	Notify.Push("Font", "ใช้ฟอนต์: " .. FONTS[State.FontIndex].Name)
+end)
+UI.Slider(pText, "ขนาดตัวหนังสือ", "Text Size", 10, 18, 12, false, function(v)
+	State.TextSize = v
+	Util.ApplyTextSettings()
+end, false)
+UI.Toggle(pText, "เอฟเฟกต์ขอบตัวหนังสือ", "Text Stroke Effect", false, function(s)
+	State.TextStroke = s
+	Util.ApplyTextSettings()
+end)
+UI.Section(pText, "ทดสอบช่องพิมพ์ข้อความ", "Interactive TextBox")
+local previewLbl = UI.Label(pText, "ตัวอย่างข้อความ: พร้อมใช้งาน", "Preview: Ready", nil, true)
+UI.TextBox(pText, "พิมพ์ข้อความเพื่อทดสอบการตอบสนอง...", "", function(txt)
+	if txt ~= "" then
+		previewLbl.Text = "  " .. txt
+		Notify.Push("TextBox", "อัปเดตข้อความตัวอย่างแล้ว")
+	end
+end)
+
+-- 8. ตั้งค่าสไลเดอร์ (Slider Limits up to 9,000,000)
+local pSlide = UI.Tab("8. ตั้งค่าสไลเดอร์", "8. Slider Limits")
+UI.Section(pSlide, "กำหนดเพดานสูงสุด (100 - 9,000,000)", "Custom Max Limit")
+local maxBox = UI.TextBox(pSlide, "พิมพ์ค่าสูงสุด เช่น 9000000", tostring(State.SliderMax))
+local function applyMaxPreset(n)
+	local val = setAllSliderMax(n)
+	maxBox.Text = tostring(val)
+	Notify.Push("Slider Max", "ตั้งเพดานสูงสุดเป็น " .. Util.FormatNumber(val) .. " แล้ว")
+end
+UI.Button(pSlide, "ใช้ค่าสูงสุดที่กรอก", "Apply Custom Max", function() applyMaxPreset(maxBox.Text) end, Theme.AccentSoft)
+UI.Button(pSlide, "ค่าเริ่มต้น: 600", "Preset: 600", function() applyMaxPreset(600) end)
+UI.Button(pSlide, "ค่ากลาง: 50,000", "Preset: 50,000", function() applyMaxPreset(50000) end)
+UI.Button(pSlide, "สูงสุด: 9,000,000 (9 ล้าน)", "Preset: 9,000,000", function() applyMaxPreset(9000000) end, Theme.Accent)
+
+UI.Section(pSlide, "ปรับค่าด่วนทั้งหมด", "Quick Set All")
+local mmRow = Instance.new("Frame")
+mmRow.Size = UDim2.new(1, -4, 0, 34)
+mmRow.BackgroundTransparency = 1
+mmRow.Parent = pSlide
+
+local minBtn = Instance.new("TextButton")
+minBtn.Size = UDim2.new(0.49, 0, 1, 0)
+minBtn.BackgroundColor3 = Theme.BgButton
+minBtn.Font = Enum.Font.GothamBold
+minBtn.TextSize = 11
+minBtn.TextColor3 = Color3.new(1, 1, 1)
+minBtn.Text = "ปรับทั้งหมดเป็น 0 (Min)"
+minBtn.Parent = mmRow
+Util.Corner(minBtn, 7)
+minBtn.MouseButton1Click:Connect(function()
+	AudioFX.Click()
+	setAllSliderValues(false)
+	Notify.Push("Sliders", "ปรับทั้งหมดเป็น 0 (ต่ำสุด) แล้ว")
+end)
+
+local maxBtn = Instance.new("TextButton")
+maxBtn.Size = UDim2.new(0.49, 0, 1, 0)
+maxBtn.Position = UDim2.new(0.51, 0, 0, 0)
+maxBtn.BackgroundColor3 = Theme.Accent
+maxBtn.Font = Enum.Font.GothamBold
+maxBtn.TextSize = 11
+maxBtn.TextColor3 = Color3.new(1, 1, 1)
+maxBtn.Text = "ปรับทั้งหมดเป็น Max"
+maxBtn.Parent = mmRow
+Util.Corner(maxBtn, 7)
+maxBtn.MouseButton1Click:Connect(function()
+	AudioFX.Click()
+	setAllSliderValues(true)
+	Notify.Push("Sliders", "ปรับทั้งหมดเป็น " .. Util.FormatNumber(State.SliderMax) .. " แล้ว")
+end)
+
+Util.BindTheme(function(t)
+	minBtn.BackgroundColor3 = t.BgButton
+	maxBtn.BackgroundColor3 = t.Accent
+end)
+
+-- 9. สีและธีม (Theme Switcher)
+local pTheme = UI.Tab("9. สีและธีม", "9. Theme")
+UI.Section(pTheme, "เลือกโทนสี (เปลี่ยนทุกจุดทันที)", "Live Palette Switcher")
+UI.Button(pTheme, PALETTES.Obsidian.Name, "Obsidian Purple", function()
+	Util.SetTheme("Obsidian")
+	Notify.Push("Theme", "เปลี่ยนเป็นดำ-ม่วงออบซิเดียนแล้ว")
+end, PALETTES.Obsidian.AccentSoft)
+UI.Button(pTheme, PALETTES.NeonViolet.Name, "Neon Violet", function()
+	Util.SetTheme("NeonViolet")
+	Notify.Push("Theme", "เปลี่ยนเป็นม่วงนีออนแล้ว")
+end, PALETTES.NeonViolet.AccentSoft)
+UI.Button(pTheme, PALETTES.Midnight.Name, "Midnight Indigo", function()
+	Util.SetTheme("Midnight")
+	Notify.Push("Theme", "เปลี่ยนเป็นน้ำเงิน-ม่วงราตรีแล้ว")
+end, PALETTES.Midnight.AccentSoft)
+
+-- 10. บันทึกโน้ต (Notes)
+local pNotes = UI.Tab("10. บันทึกโน้ต", "10. Notes")
+UI.Section(pNotes, "จดบันทึกระหว่างทดสอบ", "Session Notes")
+local noteInput = UI.TextBox(pNotes, "พิมพ์โน้ตแล้วกดปุ่มเพิ่ม...", "")
+local noteStatus = UI.Label(pNotes, "บันทึกแล้ว: 0 รายการ", "Saved: 0 items", nil, true)
+local notesHolder = Instance.new("Frame")
+notesHolder.Size = UDim2.new(1, -4, 0, 0)
+notesHolder.AutomaticSize = Enum.AutomaticSize.Y
+notesHolder.BackgroundTransparency = 1
+notesHolder.Parent = pNotes
+local nLayout = Instance.new("UIListLayout")
+nLayout.Padding = UDim.new(0, 4)
+nLayout.Parent = notesHolder
+
+UI.Button(pNotes, "เพิ่มโน้ตลงรายการ", "Add Note", function()
+	local txt = noteInput.Text
+	if txt == "" then return end
+	table.insert(State.Notes, txt)
+	noteInput.Text = ""
+	UI.Label(notesHolder, tostring(#State.Notes) .. ". " .. txt, tostring(#State.Notes) .. ". " .. txt, nil, true)
+	noteStatus.Text = "  บันทึกแล้ว: " .. tostring(#State.Notes) .. " รายการ"
+end, Theme.AccentSoft)
+UI.Button(pNotes, "ล้างโน้ตทั้งหมด", "Clear All Notes", function()
+	State.Notes = {}
+	for _, ch in ipairs(notesHolder:GetChildren()) do
+		if ch:IsA("GuiObject") then ch:Destroy() end
+	end
+	noteStatus.Text = "  บันทึกแล้ว: 0 รายการ"
+end, Theme.Danger)
+
+-- 11. ตั้งค่าหน้าต่าง (Window)
+local pWin = UI.Tab("11. ตั้งค่าหน้าต่าง", "11. Window")
+UI.Section(pWin, "ตำแหน่งและขนาด", "Position & Size")
+UI.Button(pWin, "รีเซ็ตวงกลมลายน้ำ (ซ้ายบน)", "Reset Watermark Pos", function()
+	watermark.Position = UDim2.new(0, 14, 0, 14)
+	Notify.Push("Window", "ย้ายวงกลมลายน้ำกลับด้านซ้ายบนแล้ว")
+end)
+UI.Button(pWin, "รีเซ็ตหน้าต่างหลักกลางจอ", "Center Main Window", function()
+	local vp = Util.GetViewport()
+	local cx, cy = Util.ClampToScreen((vp.X - defaultW) / 2, (vp.Y - defaultH) / 2, defaultW, defaultH)
+	main.Size = UDim2.new(0, defaultW, 0, defaultH)
+	main.Position = UDim2.new(0, cx, 0, cy)
+end)
+UI.Label(pWin, "ลากมุมขวาล่าง ↘ เพื่อย่อ-ขยายหน้าต่าง", "Drag ↘ corner to resize")
+UI.Label(pWin, "กดปุ่ม RightShift เพื่อซ่อน/แสดงหน้าต่าง", "Press RightShift to toggle UI")
+
+-- 12. เกี่ยวกับโปรเจกต์ (About & Cleanup)
+local pAbout = UI.Tab("12. เกี่ยวกับโปรเจกต์", "12. About")
+UI.Section(pAbout, "รายละเอียดสคริปต์", "Script Details")
+UI.Label(pAbout, "แมพหลัก: " .. CONFIG.MapName, "Map: " .. CONFIG.MapName)
+UI.Label(pAbout, "สล็อตแมพ: " .. CONFIG.CustomMapSlot, "Slot: " .. CONFIG.CustomMapSlot)
+UI.Label(pAbout, "เวอร์ชัน: " .. CONFIG.Version, "Version: " .. CONFIG.Version)
+UI.Label(pAbout, "โหมด: Client-Only UI (Roblox Studio)", "Mode: Client-Only UI")
+UI.Button(pAbout, "ปิดและล้าง UI ออกจากหน้าจอ", "Close & Cleanup UI", function()
+	State.Alive = false
+	for _, c in ipairs(Registry.Connections) do
+		pcall(function() if c.Connected then c:Disconnect() end end)
+	end
+	if blurEffect then pcall(function() blurEffect:Destroy() end) end
+	AudioFX.Destroy()
+	screenGui:Destroy()
+end, Theme.Danger)
+
+-- ============================================================================
+-- [8] BOOTSTRAP (Keyboard Shortcut + Viewport Auto-Clamp + Init)
+-- ============================================================================
+Util.AddConn(UserInputService.InputBegan:Connect(function(inp, gameProcessed)
+	if not gameProcessed and inp.KeyCode == CONFIG.ToggleKey then
+		AudioFX.Click()
+		main.Visible = not main.Visible
+	end
+end))
+
+local cam = Workspace.CurrentCamera
+if cam then
+	Util.AddConn(cam:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+		local cx, cy = Util.ClampToScreen(main.AbsolutePosition.X, main.AbsolutePosition.Y, main.AbsoluteSize.X, main.AbsoluteSize.Y)
+		main.Position = UDim2.new(0, cx, 0, cy)
+		local wx, wy = Util.ClampToScreen(watermark.AbsolutePosition.X, watermark.AbsolutePosition.Y, watermark.AbsoluteSize.X, watermark.AbsoluteSize.Y)
+		watermark.Position = UDim2.new(0, wx, 0, wy)
+	end))
+end
+
+UI.SelectTab(1)
+Util.ApplyTextSettings()
+Notify.Push("UI Ready v2.0", "โหลดระบบ 12 หมวดหมู่เรียบร้อยแล้ว")
