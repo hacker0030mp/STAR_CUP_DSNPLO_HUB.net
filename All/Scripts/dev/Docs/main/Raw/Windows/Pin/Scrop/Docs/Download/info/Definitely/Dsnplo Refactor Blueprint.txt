@@ -1,0 +1,186 @@
+================================================================================
+DSNPLO_VORTEX_HUB - แนวทางอัปเดตโครงสร้างและจัดระเบียบโค้ด (v2027.1 Blueprint)
+================================================================================
+
+1. รายการจุดแก้ไขด่วนในไฟล์เดิม (Exact Fixes)
+--------------------------------------------------------------------------------
+- หมวด [2] Services:
+  ลบบรรทัด Lighting = game:GetService("Lighting") ตัวที่ 2 ที่ประกาศซ้ำออก
+
+- หมวด [3] Notify.Show:
+  เปลี่ยน t.ZIndex = 2 (ที่อยู่บนบรรทัดสร้างตัวแปร b) เป็น b.ZIndex = 2
+
+- หมวด [4] Engine:
+  ลบตัวแปร objScanTimer ที่ประกาศและบวกค่าในลูป Heartbeat แต่ไม่ได้ใช้งาน
+
+- หมวด [5] และหัวข้อแท็บ:
+  ปรับคอมเมนต์จาก "34 TRACKS" เป็น "14 TRACKS" ให้ตรงกับจำนวนรายการจริง
+  ใน Audio.Tracks และเรียงเลขคอมเมนต์แท็บเป็น 1-7 ต่อเนื่องกัน
+
+- หมวด [7] addSlider:
+  เปลี่ยน lbl.ZIndex = 2 (ที่อยู่บนบรรทัดสร้างตัวแปร valLbl) เป็น valLbl.ZIndex = 2
+
+
+2. ลำดับโครงสร้างระบบที่แนะนำ (Initialization Pipeline)
+--------------------------------------------------------------------------------
+1. Constants & State    : เก็บค่าคงที่, ธีมสี, ฟอนต์ และค่าเริ่มต้นทั้งหมด
+2. Services & Registry  : เก็บ Service และตัวจัดการ Connection สำหรับ Cleanup
+3. Notify Queue         : ระบบแจ้งเตือนพร้อมจำกัดจำนวนการ์ดสูงสุด (Max 5)
+4. Core / Graphics      : ระบบที่เปลี่ยนสภาพแวดล้อมพร้อม State Restore
+5. Audio Engine         : จัดการ Sound, Playlist และถอด Ended connection ทุกครั้ง
+6. UI Builder & Tabs    : สร้างคอมโพเนนต์, Sliders, Toggles และระบบ i18n
+7. Config & Bootstrap   : โหลดค่าหลังสร้าง UI เสร็จแล้ว และเปิด Dirty-Flag AutoSave
+
+
+3. โมดูลมาตรฐานสำหรับนำไปวางใช้งาน (Clean Luau Snippets)
+--------------------------------------------------------------------------------
+
+[A] Connection / Resource Registry
+local Registry = { _conns = {} }
+
+function Registry.Add(conn)
+    if conn then
+        table.insert(Registry._conns, conn)
+    end
+    return conn
+end
+
+function Registry.DisconnectAll()
+    for i = #Registry._conns, 1, -1 do
+        local c = Registry._conns[i]
+        pcall(function()
+            if c and c.Connected then
+                c:Disconnect()
+            end
+        end)
+        Registry._conns[i] = nil
+    end
+end
+
+
+[B] Bounded Notification Queue (Max 5 Cards)
+local MAX_NOTIFY_CARDS = 5
+
+local function enforceCardLimit(holder)
+    local cards = {}
+    for _, ch in ipairs(holder:GetChildren()) do
+        if ch:IsA("Frame") then
+            table.insert(cards, ch)
+        end
+    end
+    while #cards >= MAX_NOTIFY_CARDS do
+        local oldest = table.remove(cards, 1)
+        if oldest and oldest.Parent then
+            oldest:Destroy()
+        end
+    end
+end
+
+
+[C] ConfigManager (Schema v2 + Dirty-Flag AutoSave)
+local Config = {
+    SchemaVersion = 2,
+    Running = true,
+    _dirty = false,
+    _loopStarted = false,
+}
+
+function Config.MarkDirty()
+    Config._dirty = true
+end
+
+function Config.StartAutoSave(isActiveFn, isAutoSaveFn, saveFn)
+    if Config._loopStarted then return end
+    Config._loopStarted = true
+
+    task.spawn(function()
+        while Config.Running and isActiveFn() do
+            task.wait(20)
+            if isActiveFn() and isAutoSaveFn() and Config._dirty then
+                if saveFn() then
+                    Config._dirty = false
+                end
+            end
+        end
+    end)
+end
+
+-- เรียก Config.MarkDirty() ใน callback ของ Toggle, Slider, Language, Font, Logo
+
+
+[D] UI.PruneLabels() (ป้องกัน Memory Leak เมื่อรีเฟรชรายการปุ่ม)
+function UI.PruneLabels()
+    local aliveLabels = {}
+    for _, lbl in ipairs(Hub.TextLabels) do
+        if lbl and lbl.Parent then
+            table.insert(aliveLabels, lbl)
+        end
+    end
+    Hub.TextLabels = aliveLabels
+
+    local aliveTrans = {}
+    for _, item in ipairs(UI.Translatables) do
+        if item.Lbl and item.Lbl.Parent then
+            table.insert(aliveTrans, item)
+        end
+    end
+    UI.Translatables = aliveTrans
+end
+
+
+[E] Graphics Lite with State Restore
+local origGraphics = { GlobalShadows = nil, Effects = {} }
+
+local function setGraphicsLite(lighting, workspace, on)
+    if on then
+        if origGraphics.GlobalShadows == nil then
+            pcall(function() origGraphics.GlobalShadows = lighting.GlobalShadows end)
+        end
+        pcall(function() lighting.GlobalShadows = false end)
+        for _, v in ipairs(workspace:GetDescendants()) do
+            if v:IsA("ParticleEmitter") or v:IsA("Trail") or v:IsA("Smoke")
+               or v:IsA("Fire") or v:IsA("Sparkles") then
+                if origGraphics.Effects[v] == nil then
+                    origGraphics.Effects[v] = v.Enabled
+                end
+                pcall(function() v.Enabled = false end)
+            end
+        end
+    else
+        if origGraphics.GlobalShadows ~= nil then
+            pcall(function() lighting.GlobalShadows = origGraphics.GlobalShadows end)
+            origGraphics.GlobalShadows = nil
+        end
+        for obj, prevEnabled in pairs(origGraphics.Effects) do
+            if obj and obj.Parent then
+                pcall(function() obj.Enabled = prevEnabled end)
+            end
+        end
+        origGraphics.Effects = {}
+    end
+end
+
+
+[F] Bootstrap (เรียกท้ายสุดหลังสร้าง UI และ Audio เสร็จ)
+if Hub.Config then
+    if Hub.Settings.AutoLoad then
+        pcall(Hub.Config.Load)
+    end
+    if Hub.UI and Hub.UI.ApplyTextSettings then
+        pcall(Hub.UI.ApplyTextSettings)
+    end
+    Hub.Config.StartAutoSave(
+        function() return Hub.Active end,
+        function() return Hub.Settings.AutoSave end,
+        Hub.Config.Save
+    )
+end
+
+
+4. Checklist การตรวจสอบหลังอัปเดต (Verification)
+--------------------------------------------------------------------------------
+[ ] ทดสอบโหลดสคริปต์ครั้งแรก -> ค่า Slider, Font, ภาษา และโลโก้ซิงก์ตรงกับ Config
+[ ] ทดสอบเปลี่ยนค่าแล้วรอ 20 วินาที -> AutoSave บันทึกเฉพาะเมื่อมีการแก้ไขจริง
+[ ] ทดสอบรีเฟรชรายการปุ่มซ้ำหลายรอบ -> จำนวนรายการใน TextLabels ไม่เพิ่มขึ้นเรื่อยๆ
+[ ] ทดสอบปิดโหมดกราฟิกและเรียก Shutdown -> ค่าเดิมกลับคืนครบและ Connection ถูกตัดหมด
+[ ] ทดสอบกรณีไฟล์ Config เสียหายหรือไม่มีอยู่ -> ถอยกลับใช้ค่าเริ่มต้นโดยไม่ error
