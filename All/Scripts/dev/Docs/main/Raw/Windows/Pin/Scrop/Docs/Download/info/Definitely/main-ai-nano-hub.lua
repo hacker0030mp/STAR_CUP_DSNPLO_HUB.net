@@ -1,7 +1,7 @@
 -- Ai Nano Hub : Connected with Nano Studio.EZ.TH (Nano ai = offline, Nano Gemini = Google Gemini API)
-local DEFAULT_API_KEY = "AQ.Ab8RN6KCDClJVXEyf1Tnb_kYkq6WRP9vhUhnoYOWPxQpY-Dp-gRery"
+local DEFAULT_API_KEY = "AQ.Ab8RN6KCDClJVXEyf1Tnb_kYkq6WRP9vhUhnoYOWPxQpY-Dp-g"
 local GEMINI_MODEL = "gemini-flash-latest"
-local WEB_URL = "https://github.com/hacker0030mp/Ocean-of-Happiness-X-DSNPLO-HUB.net"
+local WEB_URL = "https://github.com/hacker0030mp/STAR_CUP_DSNPLO_HUB.net/blob/main/All/Scripts/dev/Docs/main/Raw/Windows/Pin/Scrop/Docs/Download/info/Definitely/main-ai-nano-hub.lua"
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
