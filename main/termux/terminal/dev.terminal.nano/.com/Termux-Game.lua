@@ -1,6 +1,6 @@
 --[[
     ====================================================================
-    Termux:game v10.0 — Precision Balanced Enterprise Edition
+    Termux:game v11.4 — Precision Balanced Enterprise Edition
     Size Tier: Fast Mobile-Optimized Standalone Suite (Clean & Instant Load)
     Filename : Termux-Game.lua.txt
     Language : Luau (Roblox / Studio / Delta Executor Compatible)
@@ -191,6 +191,8 @@ local State = {
     Transparency = 0.04,
     WatermarkVisible = true,
     WatermarkTagVisible = true,
+    ClickSound = true,
+    ClickSoundId = "rbxassetid://100809160609628",
     ActiveAccent = "purple",
 }
 
@@ -211,7 +213,31 @@ local LatestFPS, LatestPing, LatestMemMB = 0, 0, 0
 local CommandHistory, MAX_HISTORY = {}, 50
 
 --// Virtual File System
-local VFS = { Installed = {}, ActiveFileId = nil, NextId = 1, Items = {} }
+local VFS = {
+    Installed = {}, ActiveFileId = nil, NextId = 1, Items = {}, Collapsed = {},
+    AssetsDiskRoot = "termux/assets",
+    SongDiskRoot = "termux/assets/song",
+    AutoSaveAssets = true,
+    PipelineStep = 0,
+    Icons = {
+        MenuSheet = "rbxassetid://116366711197957", -- 4x2 icon pack (1024x576 scaled by Roblox: 256x288 per cell)
+        DotsV     = "rbxassetid://113598810134055", -- Vertical 3 dots (⋮)
+        DotsH     = "rbxassetid://87019797237800",  -- Horizontal 3 dots (⋯)
+        CellW = 256,
+        CellH = 288,
+        -- Set MenuSheet coords (col, row) for each icon
+        Coords = {
+            Home            = { 1, 1 },
+            Visual          = { 2, 1 },
+            Finder          = { 3, 1 },
+            Design          = { 4, 1 },
+            Termux          = { 1, 2 },
+            ["code-the-vscode"] = { 2, 2 },
+            Settings        = { 3, 2 },
+            Hamburger       = { 4, 2 },
+        },
+    },
+}
 local VFSFolderDisk = "TermuxGame_VFS"
 
 local function SaveFileToDisk(item)
@@ -222,7 +248,16 @@ local function SaveFileToDisk(item)
     end
     local safeName = tostring(item.name):gsub("[^%w%._%-]", "_")
     if safeName == "" then return false end
-    return pcall(function() writefile(VFSFolderDisk .. "/" .. safeName, tostring(item.content or "")) end)
+    if type(isfolder) == "function" and type(makefolder) == "function" then
+        pcall(function() if not isfolder("termux") then makefolder("termux") end end)
+        pcall(function() if not isfolder(VFS.AssetsDiskRoot) then makefolder(VFS.AssetsDiskRoot) end end)
+        pcall(function() if not isfolder(VFS.SongDiskRoot) then makefolder(VFS.SongDiskRoot) end end)
+    end
+    local ok1 = pcall(function() writefile(VFSFolderDisk .. "/" .. safeName, tostring(item.content or "")) end)
+    if VFS.AutoSaveAssets then
+        pcall(function() writefile(VFS.AssetsDiskRoot .. "/" .. safeName, tostring(item.content or "")) end)
+    end
+    return ok1
 end
 
 local function FindVFSItemById(id)
@@ -264,12 +299,38 @@ do
     local mainItem = AddVFSItem(
         "main.lua",
         "file",
-        "local Players = game:GetService(\"Players\")\nlocal LocalPlayer = Players.LocalPlayer\n\nlocal character = LocalPlayer.Character or\n    LocalPlayer.CharacterAdded:Wait()\n\nprint(\"Termux:game v10.0 initialized\")\n\ntask.wait(1)\n",
+        "local Players = game:GetService(\"Players\")\nlocal LocalPlayer = Players.LocalPlayer\n\nlocal character = LocalPlayer.Character or\n    LocalPlayer.CharacterAdded:Wait()\n\nprint(\"Termux:game v11.4 initialized\")\n\ntask.wait(1)\n",
         ""
     )
-    AddVFSItem("scripts", "folder", "", "")
-    AddVFSItem("notes.txt", "file", "Termux:game v10.0 Notes\n  npm C://main.lua\n  cat main.lua\n  npm main.lua start\n", "")
-    AddVFSItem("config.json", "file", "{\n  \"project\": \"Termux:game\",\n  \"version\": \"7.0\",\n  \"theme\": \"dark-purple\"\n}\n", "scripts")
+    -- Nested Nano-Studio.EZ/ starter project tree (Hold & Drag to reorder or nest!)
+    AddVFSItem("Nano-Studio.EZ", "folder", "", "")
+    AddVFSItem("frontend", "folder", "", "Nano-Studio.EZ")
+    AddVFSItem("HTML", "folder", "", "Nano-Studio.EZ/frontend")
+    AddVFSItem("CSS", "folder", "", "Nano-Studio.EZ/frontend")
+    AddVFSItem("JavaScript", "folder", "", "Nano-Studio.EZ/frontend")
+    AddVFSItem("Next.js", "folder", "", "Nano-Studio.EZ/frontend")
+    AddVFSItem("backend", "folder", "", "Nano-Studio.EZ")
+    AddVFSItem("Node.js", "folder", "", "Nano-Studio.EZ/backend")
+    AddVFSItem("Python", "folder", "", "Nano-Studio.EZ/backend")
+    AddVFSItem("PHP", "folder", "", "Nano-Studio.EZ/backend")
+    AddVFSItem("Ruby", "folder", "", "Nano-Studio.EZ/backend")
+    AddVFSItem("engines", "folder", "", "Nano-Studio.EZ")
+    AddVFSItem("C", "folder", "", "Nano-Studio.EZ/engines")
+    AddVFSItem("C++", "folder", "", "Nano-Studio.EZ/engines")
+    AddVFSItem("Rust", "folder", "", "Nano-Studio.EZ/engines")
+    AddVFSItem("CSharp", "folder", "", "Nano-Studio.EZ/engines")
+    AddVFSItem("scripting", "folder", "", "Nano-Studio.EZ")
+    AddVFSItem("Lua", "folder", "", "Nano-Studio.EZ/scripting")
+    AddVFSItem("Luau", "folder", "", "Nano-Studio.EZ/scripting")
+    AddVFSItem("projects", "folder", "", "Nano-Studio.EZ")
+    AddVFSItem("JSON", "folder", "", "Nano-Studio.EZ/projects")
+    AddVFSItem("script.json", "file", "{\n  \"project\": \"Nano-Studio.EZ\",\n  \"version\": \"11.0\",\n  \"engine\": \"Termux:game\"\n}\n", "Nano-Studio.EZ/projects/JSON")
+    -- Collapse deeper starter branches by default so root view stays clean & scannable
+    VFS.Collapsed["Nano-Studio.EZ/frontend"] = true
+    VFS.Collapsed["Nano-Studio.EZ/backend"] = true
+    VFS.Collapsed["Nano-Studio.EZ/engines"] = true
+    VFS.Collapsed["Nano-Studio.EZ/scripting"] = true
+    AddVFSItem("notes.txt", "file", "Termux:game v11.4 Notes\n  npm C://main.lua\n  cat main.lua\n  npm main.lua start\n", "")
     VFS.ActiveFileId = mainItem.id
     VFS.Installed[string.lower(mainItem.name)] = true
 end
@@ -1463,13 +1524,20 @@ Create("Frame", { Position = UDim2.new(0, 0, 1, -1), Size = UDim2.new(1, 0, 0, 1
 
 local HamburgerBtn = Create("TextButton", {
     Position = UDim2.new(0, 14, 0.5, -13), Size = UDim2.new(0, 28, 0, 26),
-    BackgroundTransparency = 1, Font = Enum.Font.GothamBold, Text = "≡",
-    TextColor3 = Theme.TextPrimary, TextSize = 22, AutoButtonColor = false, Parent = Header,
+    BackgroundTransparency = 1, Text = "", AutoButtonColor = false, Parent = Header,
+})
+local HamburgerIcon = Create("ImageLabel", {
+    AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0),
+    Size = UDim2.new(0, 22, 0, 22), BackgroundTransparency = 1,
+    Image = VFS.Icons.MenuSheet, ScaleType = Enum.ScaleType.Fit,
+    ImageRectSize = Vector2.new(VFS.Icons.CellW, VFS.Icons.CellH),
+    ImageRectOffset = Vector2.new((VFS.Icons.Coords.Hamburger[1] - 1) * VFS.Icons.CellW, (VFS.Icons.Coords.Hamburger[2] - 1) * VFS.Icons.CellH),
+    ImageColor3 = Theme.TextPrimary, Parent = HamburgerBtn,
 })
 
 local TitleLbl = Create("TextLabel", {
     Position = UDim2.new(0, 48, 0, 0), Size = UDim2.new(0, 260, 1, 0),
-    BackgroundTransparency = 1, Font = Enum.Font.GothamBold, Text = "Termux:game v10 ~$ _",
+    BackgroundTransparency = 1, Font = Enum.Font.GothamBold, Text = "Termux:game v11.4 ~$ _",
     TextColor3 = Theme.TextPrimary, TextSize = 17, TextXAlignment = Enum.TextXAlignment.Left, Parent = Header,
 })
 
@@ -1478,7 +1546,7 @@ local ReadyPill = Create("Frame", {
     Size = UDim2.new(0, 82, 0, 22), BackgroundColor3 = Theme.SuccessBg, BorderSizePixel = 0, Parent = Header,
 })
 Corner(ReadyPill, 999); Stroke(ReadyPill, Theme.Success, 1, 0.55)
-local ReadyPillText = Create("TextLabel", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, Text = "● v10 READY", TextColor3 = Theme.Success, TextSize = 9, Parent = ReadyPill })
+local ReadyPillText = Create("TextLabel", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, Text = "● v11 READY", TextColor3 = Theme.Success, TextSize = 9, Parent = ReadyPill })
 
 local RatioBtn = Create("TextButton", {
     AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -92, 0.5, 0),
@@ -1534,10 +1602,14 @@ local function CreateRailTab(name, icon, shortLabel, order)
         Size = UDim2.new(0, 3, 1, 0), BackgroundColor3 = Theme.AccentBright,
         BackgroundTransparency = 1, BorderSizePixel = 0, Parent = btn,
     })
-    local ico = Create("TextLabel", {
-        Position = UDim2.new(0, 0, 0, 8), Size = UDim2.new(1, 0, 0, 22),
-        BackgroundTransparency = 1, Font = Enum.Font.GothamBold, Text = icon,
-        TextColor3 = Theme.TextMuted, TextSize = 16, Parent = btn,
+    local cPos = VFS.Icons.Coords[name] or { 1, 1 }
+    local ico = Create("ImageLabel", {
+        AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 6),
+        Size = UDim2.new(0, 24, 0, 24), BackgroundTransparency = 1,
+        Image = VFS.Icons.MenuSheet, ScaleType = Enum.ScaleType.Fit,
+        ImageRectSize = Vector2.new(VFS.Icons.CellW, VFS.Icons.CellH),
+        ImageRectOffset = Vector2.new((cPos[1] - 1) * VFS.Icons.CellW, (cPos[2] - 1) * VFS.Icons.CellH),
+        ImageColor3 = Theme.TextMuted, ImageTransparency = 0.2, Parent = btn,
     })
     local lbl = Create("TextLabel", {
         Position = UDim2.new(0, 2, 0, 31), Size = UDim2.new(1, -4, 0, 22),
@@ -1558,13 +1630,13 @@ local function CreateRailTab(name, icon, shortLabel, order)
     TrackConnection(btn.MouseEnter:Connect(function()
         if ActiveTab ~= name then
             Tween(btn, { BackgroundTransparency = 0.65 }, 0.12)
-            ico.TextColor3 = Theme.TextPrimary
+            ico.ImageColor3 = Color3.new(1, 1, 1); ico.ImageTransparency = 0
         end
     end))
     TrackConnection(btn.MouseLeave:Connect(function()
         if ActiveTab ~= name then
             Tween(btn, { BackgroundTransparency = 1 }, 0.12)
-            ico.TextColor3 = Theme.TextMuted
+            ico.ImageColor3 = Theme.TextMuted; ico.ImageTransparency = 0.2
         end
     end))
     return page
@@ -1672,7 +1744,7 @@ BindAccent(ApplyPreview)
 
 local function GeneratePreviewLuau()
     local c = Theme.Accent
-    return string.format([[-- Termux:game v10.0 Visual Designer Export
+    return string.format([[-- Termux:game v11.4 Visual Designer Export
 local Card = Instance.new("Frame")
 Card.Size = UDim2.new(0, 310, 0, 128)
 Card.BackgroundColor3 = Color3.fromRGB(26, 20, 42)
@@ -1744,9 +1816,9 @@ TrackConnection(PvCopyBtn.MouseButton1Click:Connect(function() SafeCopy(Generate
 TrackConnection(PvSendBtn.MouseButton1Click:Connect(function() local it = AddVFSItem("ui_preview.lua", "file", GeneratePreviewLuau(), ""); SelectFileById(it.id); SelectTab("code-the-vscode"); Notify("Exported", "ส่งไปยัง ui_preview.lua แล้ว", 2, "success") end))
 
 --// ============================================================
---// TAB 3: FINDER (Search + Rows + Dynamic Floating ⋮ Menu!)
+--// TAB 3: FINDER (Nested Tree + Hold-to-Drag + Delta/Studio Export!)
 --// ============================================================
-SectionTitle(FinderPage, "FINDER — FILE MANAGER")
+SectionTitle(FinderPage, "FINDER — TREE & DRAG-DROP")
 
 local FinderFilter = ""
 local FinderSearch = Create("TextBox", {
@@ -1762,8 +1834,14 @@ local function FinderTopBtn(offX, w, txt, cb)
     Corner(b, 6); Stroke(b, Theme.Border, 1, 0.3)
     TrackConnection(b.MouseButton1Click:Connect(cb))
 end
-FinderTopBtn(-138, 74, "+ New File", function() local it = AddVFSItem("script_" .. VFS.NextId .. ".lua", "file", "-- New file\nprint(\"Hello!\")\n", ""); RefreshFinder(); RefreshExplorer(); Notify("Finder", "สร้าง " .. it.name, 2, "success") end)
-FinderTopBtn(-56, 76, "+ New Folder", function() local it = AddVFSItem("folder_" .. VFS.NextId, "folder", "", ""); RefreshFinder(); RefreshExplorer(); Notify("Finder", "สร้างโฟลเดอร์ " .. it.name, 2, "success") end)
+FinderTopBtn(-138, 74, "+ New File", function()
+    local it = AddVFSItem("script_" .. VFS.NextId .. ".lua", "file", "-- New file\nprint(\"Hello from Termux:game v11.4!\")\n", "")
+    RefreshFinder(); RefreshExplorer(); Notify("Finder", "สร้าง " .. it.name, 2, "success")
+end)
+FinderTopBtn(-56, 76, "+ New Folder", function()
+    local it = AddVFSItem("folder_" .. VFS.NextId, "folder", "", "")
+    RefreshFinder(); RefreshExplorer(); Notify("Finder", "สร้างโฟลเดอร์ " .. it.name, 2, "success")
+end)
 FinderTopBtn(0, 50, "↻", function() RefreshFinder() end)
 
 local FinderRenameBar = Create("Frame", { Position = UDim2.new(0, 0, 0, 32), Size = UDim2.new(1, 0, 0, 30), BackgroundColor3 = Theme.BgCard, Visible = false, ZIndex = 40, Parent = FinderPage })
@@ -1778,31 +1856,95 @@ local FinderScroll = Create("ScrollingFrame", {
     BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
     ScrollBarImageColor3 = Theme.Accent, CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = FinderPage,
 })
-Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8), Parent = FinderScroll })
+Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 5), Parent = FinderScroll })
 
--- Dynamic Floating ⋮ Menu (positioned right next to clicked button!)
+-- Floating Drag Ghost Pill & Menu (grouped in VFS table to conserve Luau top-level locals!)
+VFS._FinderState = {
+    TargetId = nil,
+    RenameId = nil,
+    DragItem = nil,
+    DragStart = Vector2.new(),
+    HoverTarget = nil, -- { mode = "folder"|"reorder"|"root", item = it, row = Frame }
+    RowRefs = {},
+}
+
 local FinderMenu = Create("Frame", {
-    Size = UDim2.new(0, 166, 0, 174), BackgroundColor3 = Theme.BgHeader,
+    Size = UDim2.new(0, 196, 0, 228), BackgroundColor3 = Theme.BgHeader,
     BorderSizePixel = 0, Visible = false, ZIndex = 120, Parent = FinderPage,
 })
 Corner(FinderMenu, 9); Stroke(FinderMenu, Theme.Accent, 1.2, 0.15); Pad(FinderMenu, 6, 6, 6, 6)
 Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 3), Parent = FinderMenu })
-local FinderTargetId, RenameTargetId = nil, nil
+
+local function FullVFSPath(it)
+    if it.folder and it.folder ~= "" then return it.folder .. "/" .. it.name end
+    return it.name
+end
+
+local function ExportToExecutor(it)
+    local safeName = tostring(it.name):gsub("[^%w%._%-]", "_")
+    if safeName == "" then safeName = "termux_export.lua" end
+    local payload = "-- Exported by Termux:game v11.4\n-- File: " .. FullVFSPath(it) .. "\n" .. tostring(it.content or "")
+    local savedPath = nil
+    if type(writefile) == "function" then
+        if type(makefolder) == "function" and type(isfolder) == "function" then
+            pcall(function() if not isfolder("TermuxGame_Export") then makefolder("TermuxGame_Export") end end)
+        end
+        if type(makefolder) == "function" and type(isfolder) == "function" then
+            pcall(function() if not isfolder("termux") then makefolder("termux") end end)
+            pcall(function() if not isfolder(VFS.AssetsDiskRoot) then makefolder(VFS.AssetsDiskRoot) end end)
+            pcall(function() if not isfolder(VFS.SongDiskRoot) then makefolder(VFS.SongDiskRoot) end end)
+        end
+        local ok = pcall(function() writefile("TermuxGame_Export/" .. safeName, payload) end)
+        local okA = pcall(function() writefile(VFS.AssetsDiskRoot .. "/" .. safeName, payload) end)
+        if okA then savedPath = VFS.AssetsDiskRoot .. "/" .. safeName
+        elseif ok then savedPath = "TermuxGame_Export/" .. safeName end
+        -- Also write to autoexecute/ if executor supports it and user keeps runnable Lua
+        if string.lower(GetExtension(safeName)) == "lua" and type(isfolder) == "function" and isfolder("autoexecute") then
+            pcall(function() writefile("autoexecute/" .. safeName, payload) end)
+            savedPath = (savedPath or "") .. " + autoexecute/" .. safeName
+        end
+    end
+    SafeCopy(payload)
+    if savedPath then
+        Notify("Exported to Executor", savedPath .. " (คัดลอกลงคลิปบอร์ดแล้ว)", 3, "success")
+    else
+        Notify("Copied for Executor", "ไม่พบ writefile() — คัดลอก " .. safeName .. " ลงคลิปบอร์ดแล้ว", 3, "warn")
+    end
+end
+
+local function CopyStudioRunnable(it)
+    local wrapped = "--[[ Roblox Studio / Executor Runnable Script\n"
+        .. "     Source: " .. FullVFSPath(it) .. "\n"
+        .. "     Generated by Termux:game v11.4 ]]\n"
+        .. "local ok, err = pcall(function()\n"
+        .. tostring(it.content or "") .. "\n"
+        .. "end)\n"
+        .. "if not ok then warn(\"[Termux:game Runner]\", err) end\n"
+    SafeCopy(wrapped)
+    Notify("Studio Runnable", "คัดลอกโค้ดแบบตัวรันของ " .. it.name .. " แล้ว", 2.5, "success")
+end
 
 local function FMenuBtn(order, label, col, cb)
     local b = Create("TextButton", { LayoutOrder = order, Size = UDim2.new(1, 0, 0, 24), BackgroundColor3 = Theme.BgCard, BackgroundTransparency = 0.25, Font = Enum.Font.GothamMedium, Text = "  " .. label, TextColor3 = col or Theme.TextPrimary, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left, AutoButtonColor = false, ZIndex = 121, Parent = FinderMenu })
     Corner(b, 5)
     TrackConnection(b.MouseButton1Click:Connect(function()
         FinderMenu.Visible = false
-        local t = FindVFSItemById(FinderTargetId)
+        local t = FindVFSItemById(VFS._FinderState.TargetId)
         if t then cb(t) end
     end))
 end
 FMenuBtn(1, "เปิดใช้งาน (Open)", Theme.AccentBright, function(it) SelectFileById(it.id); SelectTab("code-the-vscode") end)
 FMenuBtn(2, "ลบ (Delete)", Theme.Danger, function(it)
     if #VFS.Items <= 1 then return end
-    for i, v in ipairs(VFS.Items) do if v.id == it.id then table.remove(VFS.Items, i); break end end
-    if VFS.ActiveFileId == it.id then SelectFileById(VFS.Items[1].id) else RefreshExplorer() end
+    local delPath = FullVFSPath(it)
+    for i = #VFS.Items, 1, -1 do
+        local v = VFS.Items[i]
+        if v.id == it.id or (it.kind == "folder" and v.folder and (v.folder == delPath or v.folder:sub(1, #delPath + 1) == delPath .. "/")) then
+            table.remove(VFS.Items, i)
+        end
+    end
+    if #VFS.Items == 0 then AddVFSItem("main.lua", "file", "", "") end
+    if not FindVFSItemById(VFS.ActiveFileId) then SelectFileById(VFS.Items[1].id) else RefreshExplorer() end
     RefreshFinder(); Notify("Finder", "ลบ " .. it.name, 2, "warn")
 end)
 FMenuBtn(3, "คัดลอก (Copy)", Theme.TextPrimary, function(it)
@@ -1813,51 +1955,266 @@ FMenuBtn(3, "คัดลอก (Copy)", Theme.TextPrimary, function(it)
     end
 end)
 FMenuBtn(4, "เปลี่ยนชื่อ (Rename)", Theme.TextPrimary, function(it)
-    RenameTargetId = it.id; FinderRenameBox.Text = it.name; FinderRenameBar.Visible = true; FinderRenameBox:CaptureFocus()
+    VFS._FinderState.RenameId = it.id; FinderRenameBox.Text = it.name; FinderRenameBar.Visible = true; FinderRenameBox:CaptureFocus()
 end)
 FMenuBtn(5, "แชร์ (Share)", Theme.AccentBright, function(it)
-    SafeCopy("-- " .. it.name .. "\n" .. tostring(it.content or ""))
+    SafeCopy("-- " .. FullVFSPath(it) .. "\n" .. tostring(it.content or ""))
     Notify("Share", "คัดลอกโค้ดสำหรับแชร์ " .. it.name, 2.2, "success")
 end)
-FMenuBtn(6, "ย้าย (Move)", Theme.TextPrimary, function(it)
-    if it.kind ~= "file" then return end
-    local folders = { "" }; for _, v in ipairs(VFS.Items) do if v.kind == "folder" then table.insert(folders, v.name) end end
+FMenuBtn(6, "ย้าย (Move Root/Cycle)", Theme.TextPrimary, function(it)
+    local folders = { "" }
+    local ownPath = (it.kind == "folder") and FullVFSPath(it) or nil
+    for _, v in ipairs(VFS.Items) do
+        if v.kind == "folder" then
+            local fp = FullVFSPath(v)
+            if not ownPath or (fp ~= ownPath and fp:sub(1, #ownPath + 1) ~= ownPath .. "/") then
+                table.insert(folders, fp)
+            end
+        end
+    end
     local ci = 1; for i, f in ipairs(folders) do if f == (it.folder or "") then ci = i; break end end
-    it.folder = folders[(ci % #folders) + 1]; RefreshFinder(); RefreshExplorer()
-    Notify("Move", it.name .. " → " .. (it.folder ~= "" and it.folder .. "/" or "root/"), 2, "success")
+    local newParent = folders[(ci % #folders) + 1]
+    if it.kind == "folder" then
+        local oldPath = FullVFSPath(it)
+        it.folder = newParent
+        local newPath = FullVFSPath(it)
+        for _, v in ipairs(VFS.Items) do
+            if v.folder == oldPath then v.folder = newPath
+            elseif v.folder and v.folder:sub(1, #oldPath + 1) == oldPath .. "/" then
+                v.folder = newPath .. v.folder:sub(#oldPath + 1)
+            end
+        end
+    else
+        it.folder = newParent
+    end
+    RefreshFinder(); RefreshExplorer()
+    Notify("Move", it.name .. " → " .. (newParent ~= "" and newParent .. "/" or "root/"), 2, "success")
 end)
+FMenuBtn(7, "ส่งออก Delta/Executor", Theme.Success, ExportToExecutor)
+FMenuBtn(8, "คัดลอกแบบ Studio Runnable", Theme.Success, CopyStudioRunnable)
 
 TrackConnection(FinderRenameSave.MouseButton1Click:Connect(function()
-    local t = FindVFSItemById(RenameTargetId)
+    local t = FindVFSItemById(VFS._FinderState.RenameId)
     local nn = FinderRenameBox.Text:match("^%s*(.-)%s*$")
     if t and nn ~= "" then
         if t.kind == "file" and not nn:find("%.") then nn = nn .. ".lua" end
-        t.name = nn; SaveFileToDisk(t); RefreshFinder(); RefreshExplorer()
+        if t.kind == "folder" then
+            local oldPath = FullVFSPath(t)
+            t.name = nn
+            local newPath = FullVFSPath(t)
+            for _, v in ipairs(VFS.Items) do
+                if v.folder == oldPath then v.folder = newPath
+                elseif v.folder and v.folder:sub(1, #oldPath + 1) == oldPath .. "/" then
+                    v.folder = newPath .. v.folder:sub(#oldPath + 1)
+                end
+            end
+        else
+            t.name = nn; SaveFileToDisk(t)
+        end
+        RefreshFinder(); RefreshExplorer()
     end
     FinderRenameBar.Visible = false
 end))
 TrackConnection(FinderSearch:GetPropertyChangedSignal("Text"):Connect(function() FinderFilter = string.lower(FinderSearch.Text or ""); RefreshFinder() end))
 
+-- Helper to move item cleanly (supports nesting folders & rewriting child paths safely)
+do
+    local DragGhost = Create("Frame", {
+        Size = UDim2.new(0, 190, 0, 28), BackgroundColor3 = Theme.BgCardActive,
+        BackgroundTransparency = 0.08, Visible = false, ZIndex = 200, Parent = ScreenGui,
+    })
+    Corner(DragGhost, 7); Stroke(DragGhost, Theme.AccentBright, 1.4, 0.05)
+    local DragGhostLbl = Create("TextLabel", { Size = UDim2.new(1, -16, 1, 0), Position = UDim2.new(0, 8, 0, 0), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, Text = "", TextColor3 = Theme.TextPrimary, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 201, Parent = DragGhost })
+
+    local function MoveItemIntoFolder(item, targetFolderPath)
+        targetFolderPath = targetFolderPath or ""
+        if item.kind == "folder" then
+            local oldPath = FullVFSPath(item)
+            if targetFolderPath == oldPath or targetFolderPath:sub(1, #oldPath + 1) == oldPath .. "/" then
+                return false -- prevent nesting a folder into itself
+            end
+            item.folder = targetFolderPath
+            local newPath = FullVFSPath(item)
+            for _, v in ipairs(VFS.Items) do
+                if v.folder == oldPath then v.folder = newPath
+                elseif v.folder and v.folder:sub(1, #oldPath + 1) == oldPath .. "/" then
+                    v.folder = newPath .. v.folder:sub(#oldPath + 1)
+                end
+            end
+        else
+            item.folder = targetFolderPath
+        end
+        if targetFolderPath ~= "" then VFS.Collapsed[targetFolderPath] = false end
+        return true
+    end
+
+    local function ClearDropHighlights()
+        for _, rr in ipairs(VFS._FinderState.RowRefs) do
+            if rr.stroke and rr.stroke.Parent then
+                rr.stroke.Color = rr.baseCol
+                rr.stroke.Transparency = rr.baseTr
+                rr.stroke.Thickness = 1
+            end
+        end
+    end
+
+    TrackConnection(UserInputService.InputChanged:Connect(function(inp)
+        local st = VFS._FinderState
+        if not st.DragItem then return end
+        if inp.UserInputType ~= Enum.UserInputType.MouseMovement and inp.UserInputType ~= Enum.UserInputType.Touch then return end
+        local p = Vector2.new(inp.Position.X, inp.Position.Y)
+        if not DragGhost.Visible and (p - st.DragStart).Magnitude > 6 then
+            DragGhost.Visible = true
+            DragGhostLbl.Text = (st.DragItem.kind == "folder" and "📁 " or "📄 ") .. st.DragItem.name
+        end
+        if DragGhost.Visible then
+            DragGhost.Position = UDim2.new(0, p.X + 12, 0, p.Y - 14)
+            ClearDropHighlights()
+            st.HoverTarget = nil
+            for _, rr in ipairs(st.RowRefs) do
+                if rr.item.id ~= st.DragItem.id and rr.row and rr.row.Parent then
+                    local ap, sz = rr.row.AbsolutePosition, rr.row.AbsoluteSize
+                    if p.X >= ap.X and p.X <= ap.X + sz.X and p.Y >= ap.Y and p.Y <= ap.Y + sz.Y then
+                        if rr.item.kind == "folder" then
+                            st.HoverTarget = { mode = "folder", item = rr.item }
+                            rr.stroke.Color = Theme.Success
+                            rr.stroke.Transparency = 0
+                            rr.stroke.Thickness = 2
+                            DragGhostLbl.Text = "↳ วางใน " .. rr.item.name .. "/"
+                        else
+                            st.HoverTarget = { mode = "reorder", item = rr.item }
+                            rr.stroke.Color = Theme.AccentBright
+                            rr.stroke.Transparency = 0
+                            rr.stroke.Thickness = 2
+                            DragGhostLbl.Text = "↕ จัดลำดับ: " .. st.DragItem.name
+                        end
+                        break
+                    end
+                end
+            end
+            if not st.HoverTarget then
+                DragGhostLbl.Text = (st.DragItem.kind == "folder" and "📁 " or "📄 ") .. st.DragItem.name .. " → root/"
+            end
+        end
+    end))
+
+    TrackConnection(UserInputService.InputEnded:Connect(function(inp)
+        local st = VFS._FinderState
+        if not st.DragItem then return end
+        if inp.UserInputType ~= Enum.UserInputType.MouseButton1 and inp.UserInputType ~= Enum.UserInputType.Touch then return end
+        local dragged = st.DragItem
+        local target = st.HoverTarget
+        local didDrag = DragGhost.Visible
+        st.DragItem = nil
+        st.HoverTarget = nil
+        DragGhost.Visible = false
+        ClearDropHighlights()
+        if didDrag then
+            if target and target.mode == "folder" then
+                local dest = FullVFSPath(target.item)
+                if MoveItemIntoFolder(dragged, dest) then
+                    Notify("Finder Nested", dragged.name .. " → " .. dest .. "/", 2.2, "success")
+                end
+            elseif target and target.mode == "reorder" then
+                local dIdx, tIdx = nil, nil
+                for i, v in ipairs(VFS.Items) do
+                    if v.id == dragged.id then dIdx = i end
+                    if v.id == target.item.id then tIdx = i end
+                end
+                if dIdx and tIdx and dIdx ~= tIdx then
+                    table.remove(VFS.Items, dIdx)
+                    if dIdx < tIdx then tIdx -= 1 end
+                    table.insert(VFS.Items, tIdx, dragged)
+                    MoveItemIntoFolder(dragged, target.item.folder or "")
+                    Notify("Finder Reorder", "จัดลำดับ " .. dragged.name .. " แล้ว", 1.8, "success")
+                end
+            else
+                if (dragged.folder or "") ~= "" then
+                    MoveItemIntoFolder(dragged, "")
+                    Notify("Finder Root", "ย้าย " .. dragged.name .. " กลับไป root/", 1.8, "success")
+                end
+            end
+            RefreshFinder(); RefreshExplorer()
+        end
+    end))
+end
+
 RefreshFinder = function()
     for _, ch in ipairs(FinderScroll:GetChildren()) do if ch:IsA("Frame") then ch:Destroy() end end
-    for idx, it in ipairs(VFS.Items) do
-        local full = (it.folder and it.folder ~= "" and (it.folder .. "/" .. it.name)) or it.name
-        if FinderFilter == "" or string.lower(full):find(FinderFilter, 1, true) then
-            local sel = (it.id == VFS.ActiveFileId)
-            local row = Create("Frame", { LayoutOrder = idx, Size = UDim2.new(1, -4, 0, 50), BackgroundColor3 = sel and Theme.BgCardActive or Theme.BgCard, BorderSizePixel = 0, Parent = FinderScroll })
-            Corner(row, 9); Stroke(row, sel and Theme.AccentBright or Theme.Border, 1, sel and 0.15 or 0.35)
-            local iconTxt = (it.kind == "folder") and "📁" or "📄"
-            local sub = (it.kind == "folder") and "(FOLDER)" or ("(" .. #tostring(it.content or "") .. " B" .. (VFS.Installed[string.lower(it.name)] and " • npm" or "") .. ")")
-            local openBtn = Create("TextButton", { Position = UDim2.new(0, 14, 0, 0), Size = UDim2.new(1, -60, 1, 0), BackgroundTransparency = 1, Font = Enum.Font.GothamMedium, Text = iconTxt .. "  " .. full .. "  " .. sub, TextColor3 = Theme.TextPrimary, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Parent = row })
-            local dotBtn = Create("TextButton", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.new(0, 30, 0, 30), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, Text = "⋮", TextColor3 = Theme.TextPrimary, TextSize = 18, AutoButtonColor = false, Parent = row })
-            TrackConnection(openBtn.MouseButton1Click:Connect(function() SelectFileById(it.id); if it.kind == "file" then SelectTab("code-the-vscode") end end))
-            TrackConnection(dotBtn.MouseButton1Click:Connect(function()
-                FinderTargetId = it.id
-                local yPos = Clamp(44 + (idx - 1) * 58, 36, math.max(36, FinderPage.AbsoluteSize.Y - 190))
-                FinderMenu.Position = UDim2.new(1, -178, 0, yPos)
-                FinderMenu.Visible = not FinderMenu.Visible
-            end))
+    VFS._FinderState.RowRefs = {}
+
+    -- Build hierarchical tree list (ordered depth-first!)
+    local flat = {}
+    if FinderFilter ~= "" then
+        for _, it in ipairs(VFS.Items) do
+            local fp = FullVFSPath(it)
+            if string.lower(fp):find(FinderFilter, 1, true) then
+                table.insert(flat, { item = it, depth = 0, full = fp })
+            end
         end
+    else
+        local function walk(parentPath, depth)
+            for _, it in ipairs(VFS.Items) do
+                if (it.folder or "") == parentPath then
+                    local fp = FullVFSPath(it)
+                    table.insert(flat, { item = it, depth = depth, full = fp })
+                    if it.kind == "folder" and not VFS.Collapsed[fp] then
+                        walk(fp, depth + 1)
+                    end
+                end
+            end
+        end
+        walk("", 0)
+    end
+
+    for idx, node in ipairs(flat) do
+        local it = node.item
+        local depth = node.depth
+        local fp = node.full
+        local sel = (it.id == VFS.ActiveFileId)
+        local baseCol = sel and Theme.AccentBright or Theme.Border
+        local baseTr = sel and 0.15 or 0.35
+        local row = Create("Frame", { LayoutOrder = idx, Size = UDim2.new(1, -4, 0, 38), BackgroundColor3 = sel and Theme.BgCardActive or Theme.BgCard, BorderSizePixel = 0, Parent = FinderScroll })
+        Corner(row, 8); local st = Stroke(row, baseCol, 1, baseTr)
+        table.insert(VFS._FinderState.RowRefs, { item = it, row = row, stroke = st, baseCol = baseCol, baseTr = baseTr })
+
+        local indent = depth * 18
+        local grip = Create("TextButton", { Position = UDim2.new(0, 6 + indent, 0.5, -12), Size = UDim2.new(0, 18, 0, 24), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, Text = "⋮⋮", TextColor3 = Theme.TextMuted, TextSize = 11, AutoButtonColor = false, Parent = row })
+        local prefix = ""
+        if it.kind == "folder" then
+            prefix = (VFS.Collapsed[fp] and "▸ 📁 " or "▾ 📁 ")
+        else
+            prefix = "📄 "
+        end
+        local sub = (it.kind == "folder") and "/" or ("  (" .. #tostring(it.content or "") .. " B" .. (VFS.Installed[string.lower(it.name)] and " • npm" or "") .. ")")
+        local openBtn = Create("TextButton", { Position = UDim2.new(0, 26 + indent, 0, 0), Size = UDim2.new(1, -(66 + indent), 1, 0), BackgroundTransparency = 1, Font = Enum.Font.GothamMedium, Text = prefix .. it.name .. sub, TextColor3 = it.kind == "folder" and Theme.AccentBright or Theme.TextPrimary, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Parent = row })
+        local dotBtn = Create("ImageButton", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0), Size = UDim2.new(0, 24, 0, 24), BackgroundTransparency = 1, Image = VFS.Icons.DotsV, ScaleType = Enum.ScaleType.Fit, ImageColor3 = Color3.new(1, 1, 1), AutoButtonColor = false, Parent = row })
+
+        -- Hold-to-Drag initiation on grip OR row
+        local function beginDrag(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                VFS._FinderState.DragItem = it
+                VFS._FinderState.DragStart = Vector2.new(inp.Position.X, inp.Position.Y)
+            end
+        end
+        TrackConnection(grip.InputBegan:Connect(beginDrag))
+        TrackConnection(openBtn.InputBegan:Connect(beginDrag))
+
+        TrackConnection(openBtn.MouseButton1Click:Connect(function()
+            if it.kind == "folder" then
+                VFS.Collapsed[fp] = not VFS.Collapsed[fp]
+                RefreshFinder()
+            else
+                SelectFileById(it.id)
+                SelectTab("code-the-vscode")
+            end
+        end))
+        TrackConnection(dotBtn.MouseButton1Click:Connect(function()
+            VFS._FinderState.TargetId = it.id
+            local yPos = Clamp(40 + (idx - 1) * 43, 36, math.max(36, FinderPage.AbsoluteSize.Y - 240))
+            FinderMenu.Position = UDim2.new(1, -208, 0, yPos)
+            FinderMenu.Visible = not FinderMenu.Visible
+        end))
     end
 end
 
@@ -4577,7 +4934,7 @@ ExecuteTermux = function(raw)
     elseif cmd == "mkdir" and a1 then local it = AddVFSItem(a1, "folder", "", ""); RefreshFinder(); RefreshExplorer(); TermuxPrint("mkdir " .. it.name, Theme.Success)
     elseif cmd == "rm" and a1 then local it = FindVFSItemByName(a1); if it then for i, v in ipairs(VFS.Items) do if v.id == it.id then table.remove(VFS.Items, i); break end end; RefreshFinder(); RefreshExplorer(); TermuxPrint("removed " .. it.name, Theme.Warning) end
     elseif cmd == "help" then TermuxPrint("npm C://main.lua | cat main.lua | npm main.lua start | ls | touch | mkdir | rm | neofetch | fps | ping | calc | clear | exit", Theme.Success)
-    elseif cmd == "neofetch" then TermuxPrint("Termux:game v10.0 | FPS: " .. LatestFPS .. " | Ping: " .. LatestPing .. " ms | Mem: " .. LatestMemMB .. " MB", Theme.AccentBright)
+    elseif cmd == "neofetch" then TermuxPrint("Termux:game v11.4 | FPS: " .. LatestFPS .. " | Ping: " .. LatestPing .. " ms | Mem: " .. LatestMemMB .. " MB", Theme.AccentBright)
     elseif cmd == "fps" then TermuxPrint("FPS: " .. LatestFPS, Theme.Success)
     elseif cmd == "ping" then TermuxPrint("Ping: " .. LatestPing .. " ms", Theme.Success)
     elseif cmd == "calc" and tonumber(a1) and a2 and tonumber(a3) then
@@ -4628,11 +4985,11 @@ ExecuteTermux = function(raw)
         else TermuxPrint("wc: file not found", Theme.Danger) end
     elseif cmd == "pwd" then TermuxPrint("/termux-game/vfs", Theme.TextPrimary)
     elseif cmd == "whoami" then TermuxPrint(LocalPlayer.Name .. " (" .. GetExecutorName() .. ")", Theme.TextPrimary)
-    elseif cmd == "uname" then TermuxPrint("Termux:game v10.0 Precision Balanced Luau Runtime", Theme.AccentBright)
+    elseif cmd == "uname" then TermuxPrint("Termux:game v11.4 Precision Balanced Luau Runtime", Theme.AccentBright)
     elseif cmd == "about" then
-        TermuxPrint("Termux:game v10.0 — Precision Balanced Enterprise Edition", Theme.AccentBright)
+        TermuxPrint("Termux:game v11.4 — Precision Balanced Enterprise Edition", Theme.AccentBright)
         TermuxPrint("Author : DSNPLO HUB X Nano hub by Yinyanghub_Olivia", Theme.TextPrimary)
-        TermuxPrint("Source : https://gitlab.com/hacker0030mp/nano-studio.th.com/-/raw/main/Termux-Game.lua?ref_type=heads", Theme.TextMuted)
+        TermuxPrint("Source : https://raw.githubusercontent.com/hacker0030mp/STAR_CUP_DSNPLO_HUB.net/refs/heads/main/main/termux/terminal/dev.terminal.nano/.com/main.lua", Theme.TextMuted)
         TermuxPrint(string.format("Modules: %d API Entries | %d Designs | %d VFS Items | Grade %s", #LuauAPIReference, #DesignTemplates, #VFS.Items, TermuxForecast.LastReport and TermuxForecast.LastReport.grade or "N/A"), Theme.Success)
     elseif cmd == "history" then
         local h = TermuxForecast._CmdHistory or {}
@@ -4644,6 +5001,120 @@ ExecuteTermux = function(raw)
             end
         end
     elseif cmd == "echo" then TermuxPrint(raw:sub(6), Theme.TextPrimary)
+    elseif raw:lower():match("^pkg%s+upgrade%s+%-y$") then
+        VFS.PipelineStep = 1
+        TermuxPrint("[1/8] pkg upgrade -y :: Upgrading Termux:game runtime packages...", Theme.AccentBright)
+        TermuxPrint("All core packages updated cleanly (Luau + VFS + Telemetry).", Theme.Success)
+    elseif raw:lower():match("^pkg%s+install%s+%-y$") then
+        if VFS.PipelineStep < 1 then
+            TermuxPrint("[ORDER] Run step 1 first: pkg upgrade -y", Color3.fromRGB(251, 191, 36))
+        else
+            VFS.PipelineStep = 2
+            TermuxPrint("[2/8] pkg install -y :: Installing lua-runtime, vfs-sync, audio-bridge...", Theme.AccentBright)
+            TermuxPrint("Installed 3 modules successfully.", Theme.Success)
+        end
+    elseif raw:lower():match("^npm%s+upgrade$") then
+        if VFS.PipelineStep < 2 then
+            TermuxPrint("[ORDER] Run step 2 first: pkg install -y", Color3.fromRGB(251, 191, 36))
+        else
+            VFS.PipelineStep = 3
+            TermuxPrint("[3/8] npm upgrade :: Package manager upgraded to v11.3-lts.", Theme.Success)
+        end
+    elseif raw:lower():match("^npm%s+song$") then
+        if VFS.PipelineStep < 3 then
+            TermuxPrint("[ORDER] Run step 3 first: npm upgrade", Color3.fromRGB(251, 191, 36))
+        else
+            VFS.PipelineStep = 4
+            local songSrc = "-- Termux:game Song Asset Config\nreturn {\n  ClickSFX = \"" .. State.ClickSoundId .. "\",\n  Enabled = true,\n  Path = \"c://Delta/Workspace/termux/assets/song\"\n}\n"
+            local sIt = AddVFSItem("song.lua", "file", songSrc, "Nano-Studio.EZ/scripting/Luau")
+            SaveFileToDisk(sIt)
+            RefreshFinder(); RefreshExplorer()
+            TermuxPrint("[4/8] npm song :: Registered song.lua & audio asset manifest.", Theme.Success)
+        end
+    elseif raw:lower():match("^npm%s+song%s+start$") then
+        if VFS.PipelineStep < 4 then
+            TermuxPrint("[ORDER] Run step 4 first: npm song", Color3.fromRGB(251, 191, 36))
+        else
+            VFS.PipelineStep = 5
+            State.ClickSound = true
+            TermuxPrint("[5/8] npm song start :: Audio bridge active (" .. State.ClickSoundId .. ").", Theme.Success)
+        end
+    elseif raw:lower():match("^cat%s+song$") then
+        if VFS.PipelineStep < 5 then
+            TermuxPrint("[ORDER] Run step 5 first: npm song start", Color3.fromRGB(251, 191, 36))
+        else
+            VFS.PipelineStep = 6
+            TermuxPrint("[6/8] cat song ::", Theme.AccentBright)
+            TermuxPrint("  SoundId : " .. State.ClickSoundId, Theme.TextPrimary)
+            TermuxPrint("  Status  : " .. (State.ClickSound and "ACTIVE" or "MUTED"), Theme.Success)
+            TermuxPrint("  Target  : c://Delta/Workspace/termux/assets/song", Theme.TextMuted)
+        end
+    elseif raw:lower():match("^npm%s+start$") then
+        if VFS.PipelineStep < 6 then
+            TermuxPrint("[ORDER] Run step 6 first: cat song", Color3.fromRGB(251, 191, 36))
+        else
+            VFS.PipelineStep = 7
+            TermuxPrint("[7/8] npm start :: Termux:game v11.4 receiver & exporter ONLINE.", Theme.Success)
+        end
+    elseif raw:lower():match("^npm%s+c://delta/workspace/termux/assets/song$") then
+        if VFS.PipelineStep < 7 then
+            TermuxPrint("[ORDER] Run step 7 first: npm start", Color3.fromRGB(251, 191, 36))
+        else
+            VFS.PipelineStep = 8
+            local wrote = false
+            if type(makefolder) == "function" and type(isfolder) == "function" then
+                pcall(function() if not isfolder("termux") then makefolder("termux") end end)
+                pcall(function() if not isfolder(VFS.AssetsDiskRoot) then makefolder(VFS.AssetsDiskRoot) end end)
+                pcall(function() if not isfolder(VFS.SongDiskRoot) then makefolder(VFS.SongDiskRoot) end end)
+            end
+            if type(writefile) == "function" then
+                local cfg = "{\n  \"project\": \"Termux:game\",\n  \"version\": \"11.3\",\n  \"soundId\": \"" .. State.ClickSoundId .. "\",\n  \"assets\": \"c://Delta/Workspace/termux/assets/song\"\n}\n"
+                wrote = pcall(function()
+                    writefile(VFS.SongDiskRoot .. "/song.json", cfg)
+                    writefile(VFS.AssetsDiskRoot .. "/song.lua", "-- Auto-saved by Termux:game v11.4\nreturn { ClickSFX = \"" .. State.ClickSoundId .. "\" }\n")
+                end)
+            end
+            if wrote then
+                TermuxPrint("[8/8] SAVED -> c://Delta/Workspace/termux/assets/song (song.json + song.lua)", Theme.Success)
+                Notify("Auto-Saved", "สร้างและเซฟลง termux/assets/song เรียบร้อย!", 3, "success")
+            else
+                TermuxPrint("[8/8] Disk writefile() unavailable (Studio) — synced in VFS memory.", Color3.fromRGB(251, 191, 36))
+            end
+        end
+    elseif cmd == "recv" or cmd == "import" then
+        local url = raw:match("^%S+%s+(%S+)")
+        if not url or url == "" then
+            TermuxPrint("Usage: recv <raw_url>  (or: import <raw_url>)", Theme.TextMuted)
+        else
+            local ok, body = pcall(function() return game:HttpGet(url, true) end)
+            if ok and type(body) == "string" and #body > 0 then
+                local fname = url:match("([^/%?]+)%??") or ("imported_" .. VFS.NextId .. ".lua")
+                local it = AddVFSItem(fname, "file", body, "Nano-Studio.EZ/scripting/Luau")
+                SaveFileToDisk(it); SelectFileById(it.id); RefreshFinder(); RefreshExplorer()
+                TermuxPrint("Received & saved " .. it.name .. " (" .. #body .. " B) -> termux/assets/", Theme.Success)
+                Notify("Receiver", "รับไฟล์ " .. it.name .. " สำเร็จ!", 2.5, "success")
+            else
+                VFS.EnsureAssetsPath(true)
+                local fname = url:match("([^/%?]+)%??") or ("missing_" .. VFS.NextId .. ".lua")
+                local stub = "-- Auto-created fallback (URL unreachable)\n-- Source: " .. url .. "\nprint(\"Termux:game v11.4 fallback file ready\")\n"
+                local it = AddVFSItem(fname, "file", stub, "Nano-Studio.EZ/scripting/Luau")
+                SaveFileToDisk(it); SelectFileById(it.id); RefreshFinder(); RefreshExplorer()
+                TermuxPrint("[AUTO-CREATE] URL unreachable -> created " .. it.name .. " at termux/assets/", Color3.fromRGB(251, 191, 36))
+            end
+        end
+    elseif cmd == "saveassets" then
+        VFS.EnsureAssetsPath(false)
+        local count = 0
+        for _, it in ipairs(VFS.Items) do
+            if it.kind == "file" and SaveFileToDisk(it) then count += 1 end
+        end
+        TermuxPrint("Synced " .. tostring(count) .. " files -> c://Delta/Workspace/termux/assets/", Theme.Success)
+    elseif cmd == "sound" then
+        local mode = string.lower(tostring(a1 or ""))
+        if mode == "on" then State.ClickSound = true
+        elseif mode == "off" then State.ClickSound = false
+        else State.ClickSound = not State.ClickSound end
+        TermuxPrint("Click SFX: " .. (State.ClickSound and "ON" or "OFF") .. " (" .. State.ClickSoundId .. ")", State.ClickSound and Theme.Success or Theme.TextMuted)
     elseif cmd == "exit" then CleanupAll()
     else TermuxPrint("bash: " .. cmd .. ": command not found (type 'help')", Theme.Danger) end
 end
@@ -4691,7 +5162,7 @@ local FileNameBox = Create("TextBox", { Position = UDim2.new(0, 10, 0.5, -11), S
 Corner(FileNameBox, 5); Stroke(FileNameBox, Theme.Border, 1, 0.3); Pad(FileNameBox, 0, 0, 8, 8)
 local AutoBadge = Create("TextLabel", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -78, 0.5, 0), Size = UDim2.new(0, 68, 0, 20), BackgroundColor3 = Theme.SuccessBg, Font = Enum.Font.Code, Text = "AUTO:ON", TextColor3 = Theme.Success, TextSize = 9, Parent = EdBar }); Corner(AutoBadge, 999); Stroke(AutoBadge, Theme.Success, 1, 0.5)
 local EdRunBtn = Create("TextButton", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -40, 0.5, 0), Size = UDim2.new(0, 30, 0, 22), BackgroundColor3 = Theme.AccentDark, Font = Enum.Font.GothamBold, Text = "▶", TextColor3 = Theme.TextPrimary, TextSize = 11, Parent = EdBar }); Corner(EdRunBtn, 5)
-local EdDotBtn = Create("TextButton", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.new(0, 24, 0, 22), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, Text = "⋯", TextColor3 = Theme.TextPrimary, TextSize = 16, Parent = EdBar })
+local EdDotBtn = Create("ImageButton", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.new(0, 22, 0, 22), BackgroundTransparency = 1, Image = VFS.Icons.DotsH, ScaleType = Enum.ScaleType.Fit, ImageColor3 = Color3.new(1, 1, 1), AutoButtonColor = false, Parent = EdBar })
 
 -- RichText Syntax Highlighted Code Editor!
 local CodeScroll = Create("ScrollingFrame", { Position = UDim2.new(0, 10, 0, 44), Size = UDim2.new(1, -20, 1, -108), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = Theme.Accent, CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = EditorPane })
@@ -4862,7 +5333,8 @@ SelectTab = function(name)
         ui.btn.BackgroundColor3 = Theme.BgCardActive
         ui.bar.BackgroundTransparency = on and 0 or 1
         ui.bar.BackgroundColor3 = Theme.AccentBright
-        ui.ico.TextColor3 = on and Theme.TextPrimary or Theme.TextMuted
+        ui.ico.ImageColor3 = on and Color3.new(1, 1, 1) or Theme.TextMuted
+        ui.ico.ImageTransparency = on and 0 or 0.22
         ui.lbl.TextColor3 = on and Theme.TextPrimary or Theme.TextMuted
     end
     FinderMenu.Visible = false
@@ -4879,7 +5351,7 @@ local function SetSidebarOpen(open, instant)
     SidebarOpen = open
     Sidebar.Visible = true
     SidebarDivider.Visible = open
-    HamburgerBtn.TextColor3 = open and Theme.TextPrimary or Theme.AccentBright
+    HamburgerIcon.ImageColor3 = open and Color3.new(1, 1, 1) or Theme.AccentBright
     local targetSideSize = open and UDim2.new(0, RAIL_W, 1, -44) or UDim2.new(0, 0, 1, -44)
     local targetBodyPos = open and UDim2.new(0, RAIL_W, 0, 44) or UDim2.new(0, 0, 0, 44)
     local targetBodySize = open and UDim2.new(1, -RAIL_W, 1, -44) or UDim2.new(1, 0, 1, -44)
@@ -4901,8 +5373,8 @@ end
 TrackConnection(HamburgerBtn.MouseButton1Click:Connect(function()
     SetSidebarOpen(not SidebarOpen, false)
 end))
-TrackConnection(HamburgerBtn.MouseEnter:Connect(function() HamburgerBtn.TextColor3 = Theme.AccentBright end))
-TrackConnection(HamburgerBtn.MouseLeave:Connect(function() HamburgerBtn.TextColor3 = SidebarOpen and Theme.TextPrimary or Theme.AccentBright end))
+TrackConnection(HamburgerBtn.MouseEnter:Connect(function() HamburgerIcon.ImageColor3 = Theme.AccentBright end))
+TrackConnection(HamburgerBtn.MouseLeave:Connect(function() HamburgerIcon.ImageColor3 = SidebarOpen and Color3.new(1, 1, 1) or Theme.AccentBright end))
 TrackConnection(MinBtn.MouseButton1Click:Connect(function() State.WindowOpen = false; MainWindow.Visible = false end))
 TrackConnection(CloseBtn.MouseButton1Click:Connect(function() CleanupAll() end))
 
@@ -4975,6 +5447,93 @@ do
     end))
 end
 
+
+--// v11.2 Global Click Sound Effect (Auto-binds all current & dynamic buttons!)
+do
+    local clickSfx = Create("Sound", {
+        Name = "TermuxClickSFX",
+        SoundId = State.ClickSoundId,
+        Volume = 0.45,
+        Parent = ScreenGui,
+    })
+    local boundBtns = setmetatable({}, { __mode = "k" })
+    local function playClick()
+        if State.ClickSound and not Destroyed and clickSfx and clickSfx.Parent then
+            pcall(function()
+                clickSfx.TimePosition = 0
+                clickSfx:Play()
+            end)
+        end
+    end
+    local function bindButton(obj)
+        if not obj or boundBtns[obj] then return end
+        if obj:IsA("TextButton") or obj:IsA("ImageButton") then
+            boundBtns[obj] = true
+            TrackConnection(obj.MouseButton1Click:Connect(playClick))
+        end
+    end
+    for _, d in ipairs(ScreenGui:GetDescendants()) do
+        bindButton(d)
+    end
+    TrackConnection(ScreenGui.DescendantAdded:Connect(bindButton))
+end
+
+
+--// v11.4 Auto-Create & Auto-Heal Missing Folders/Files at Exact Target Path
+--   (c://Delta/Workspace/termux/assets/ and termux/assets/song/)
+VFS.EnsureAssetsPath = function(silent)
+    local created = {}
+    local hasFolderAPI = (type(isfolder) == "function" and type(makefolder) == "function")
+    local hasFileAPI = (type(writefile) == "function")
+    local hasIsFile = (type(isfile) == "function")
+
+    if hasFolderAPI then
+        for _, dir in ipairs({ "termux", VFS.AssetsDiskRoot, VFS.SongDiskRoot }) do
+            local exists = false
+            pcall(function() exists = isfolder(dir) end)
+            if not exists then
+                local ok = pcall(function() makefolder(dir) end)
+                if ok then table.insert(created, dir .. "/") end
+            end
+        end
+    end
+
+    if hasFileAPI then
+        local songJsonPath = VFS.SongDiskRoot .. "/song.json"
+        local songLuaPath  = VFS.AssetsDiskRoot .. "/song.lua"
+        local mainLuaPath  = VFS.AssetsDiskRoot .. "/main.lua"
+
+        local function ensureFile(fpath, content)
+            local okRead = false
+            if hasIsFile then
+                pcall(function() okRead = isfile(fpath) end)
+            end
+            if not okRead then
+                local ok = pcall(function() writefile(fpath, content) end)
+                if ok then table.insert(created, fpath) end
+            end
+        end
+
+        ensureFile(songJsonPath, "{\n  \"project\": \"Termux:game\",\n  \"version\": \"11.4\",\n  \"soundId\": \"" .. State.ClickSoundId .. "\",\n  \"assets\": \"c://Delta/Workspace/termux/assets/song\"\n}\n")
+        ensureFile(songLuaPath, "-- Auto-created by Termux:game v11.4\nreturn { ClickSFX = \"" .. State.ClickSoundId .. "\", Enabled = true }\n")
+        local mainItem = FindVFSItemByName("main.lua")
+        if mainItem then
+            ensureFile(mainLuaPath, tostring(mainItem.content or ""))
+        end
+    end
+
+    -- Also ensure matching VFS entry exists so Finder/Editor never miss it
+    if not FindVFSItemByName("song.lua") then
+        AddVFSItem("song.lua", "file", "-- Auto-created by Termux:game v11.4\nreturn { ClickSFX = \"" .. State.ClickSoundId .. "\", Enabled = true }\n", "Nano-Studio.EZ/scripting/Luau")
+    end
+
+    if not silent and #created > 0 then
+        Notify("Auto-Created", "สร้างไฟล์/โฟลเดอร์ที่ขาดอัตโนมัติ: " .. tostring(#created) .. " รายการ", 2.8, "success")
+    end
+    return created
+end
+pcall(function() VFS.EnsureAssetsPath(true) end)
+
 --// Boot
 ApplyPreview()
 ApplySplit("3:2")
@@ -4982,4 +5541,4 @@ SelectFileById(VFS.ActiveFileId)
 RefreshFinder()
 RefreshDesign()
 SelectTab("Home")
-Notify("Termux:game v10.0", "โหลดหน้าตาแบบใหม่ตรงตามภาพตัวอย่างทั้ง 7 แท็บเรียบร้อย!", 3, "success")
+Notify("Termux:game v11.4", "โหลดหน้าตาแบบใหม่ตรงตามภาพตัวอย่างทั้ง 7 แท็บเรียบร้อย!", 3, "success")
